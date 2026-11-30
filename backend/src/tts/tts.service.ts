@@ -1,0 +1,509 @@
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
+import { ChildProcessWithoutNullStreams, spawn } from 'child_process';
+import { randomUUID } from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as readline from 'readline';
+import type { AuthenticatedContext } from '../auth/auth.service';
+import { DatabaseService } from '../database/database.service';
+
+export interface SynthesizeOptions {
+  engine?: 'omnivoice' | 'kokoro';
+  language?: string;
+  voice?: string;
+  speed?: number;
+  gender?: string;
+  age?: string;
+  pitch?: string;
+  style?: string;
+  accent?: string;
+  instruct?: string;
+  refAudioBase64?: string;
+  refText?: string;
+  filename?: string;
+}
+
+export interface SynthesizeResult {
+  id: string;
+  filename: string;
+  filePath: string;
+  sampleRate: number;
+  audioUrl: string;
+  charsUsed: number;
+  remainingChars: number;
+}
+
+interface PendingRequest {
+  resolve: (value: { outputPath: string; sampleRate: number }) => void;
+  reject: (reason?: unknown) => void;
+}
+
+@Injectable()
+export class TtsService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(TtsService.name);
+  private readonly backendRoot: string;
+  private readonly audioDir: string;
+  private readonly workerScript: string;
+  private readonly pythonBin: string;
+
+  private worker: ChildProcessWithoutNullStreams | null = null;
+  private readyPromise: Promise<void> | null = null;
+  private isReady = false;
+  private device = 'unknown';
+  private availableEngines: string[] = [];
+  private availableVoices: string[] = [];
+  private readonly pending = new Map<string, PendingRequest>();
+
+  constructor(private readonly dbService: DatabaseService) {
+    const cwd = process.cwd();
+    this.backendRoot = fs.existsSync(path.join(cwd, 'python', 'tts_worker.py'))
+      ? cwd
+      : path.join(cwd, 'backend');
+
+    this.audioDir = process.env.AUDIO_DIR
+      ? path.resolve(process.env.AUDIO_DIR)
+      : path.resolve(this.backendRoot, '..', 'audio');
+
+    this.workerScript = path.join(this.backendRoot, 'python', 'tts_worker.py');
+
+    const venvPython = path.join(this.backendRoot, '.venv', 'bin', 'python');
+    this.pythonBin = fs.existsSync(venvPython) ? venvPython : 'python3';
+  }
+
+  onModuleInit() {
+    fs.mkdirSync(this.audioDir, { recursive: true });
+    if (process.env.SKIP_TTS_WORKER === 'true') {
+      return;
+    }
+    this.ensureWorkerStarted().catch((err) => {
+      this.logger.error(
+        `Background worker startup failed: ${err?.message ?? err}`,
+      );
+    });
+  }
+
+  onModuleDestroy() {
+    if (this.worker && !this.worker.killed) {
+      this.worker.kill('SIGTERM');
+    }
+  }
+
+  getStatus() {
+    return {
+      ready: this.isReady,
+      device: this.device,
+      engines: this.availableEngines,
+      audioDir: this.audioDir,
+      voicesCount: this.availableVoices.length,
+    };
+  }
+
+  getVoices() {
+    if (this.availableVoices.length > 0) {
+      return this.availableVoices.map((id) => {
+        const prefix = id.slice(0, 2);
+        return {
+          id,
+          name: id.slice(3).replace(/_/g, ' '),
+          accent: this.describeAccent(prefix),
+          languageCode: this.voiceLanguageCode(prefix),
+          gender: id[1] === 'f' ? 'female' : id[1] === 'm' ? 'male' : 'unknown',
+        };
+      });
+    }
+    return [
+      {
+        id: 'omnivoice_default',
+        name: 'OmniVoice Neural (Auto)',
+        accent: 'Multilingual',
+        languageCode: 'en-us',
+        gender: 'auto',
+      },
+    ];
+  }
+
+  getLanguages() {
+    return [
+      { code: 'auto', name: 'Auto (Detect Language)', sampleText: '' },
+      { code: 'en-us', name: 'English (US)', sampleText: 'Hello! Welcome to VoxForge neural speech studio.' },
+      { code: 'en-gb', name: 'English (UK)', sampleText: 'Good afternoon! This is a British English voice test.' },
+      { code: 'uz', name: 'Uzbek', sampleText: "Salom! VoxForge neyron ovoz studiyasiga xush kelibsiz." },
+      { code: 'ru', name: 'Russian', sampleText: 'Привет! Добро пожаловать в студию нейросетевого синтеза речи.' },
+      { code: 'tr', name: 'Turkish', sampleText: 'Merhaba! Yapay zeka ses stüdyosuna hoş geldiniz.' },
+      { code: 'es', name: 'Spanish', sampleText: '¡Hola! Bienvenido a nuestro estudio de voz neuronal.' },
+      { code: 'fr-fr', name: 'French', sampleText: 'Bonjour ! Bienvenue dans notre studio de synthèse vocale.' },
+      { code: 'de', name: 'German', sampleText: 'Hallo! Willkommen in unserem neuronalen Sprachstudio.' },
+      { code: 'it', name: 'Italian', sampleText: 'Ciao! Benvenuto nel nostro studio di sintesi vocale.' },
+      { code: 'pt-br', name: 'Portuguese', sampleText: 'Olá! Bem-vindo ao nosso estúdio de voz neural.' },
+      { code: 'ar', name: 'Arabic', sampleText: 'مرحبا بكم في استوديو تحويل النص إلى كلام.' },
+      { code: 'hi', name: 'Hindi', sampleText: 'नमस्ते! हमारे न्यूरल टेक्स्ट टू स्पीच स्टूडियो में आपका स्वागत है।' },
+      { code: 'ja', name: 'Japanese', sampleText: 'こんにちは！ニューラル音声合成スタジオへようこそ。' },
+      { code: 'cmn', name: 'Mandarin Chinese', sampleText: '你好！欢迎使用神经网络语音合成工作室。' },
+      { code: 'ko', name: 'Korean', sampleText: '안녕하세요! 신경망 음성 합성 스튜디오에 오신 것을 환영합니다.' },
+    ];
+  }
+
+  getAudioFilePath(filename: string): string {
+    const safeName = path.basename(filename);
+    const fullPath = path.join(this.audioDir, safeName);
+    if (!fs.existsSync(fullPath)) {
+      throw new NotFoundException(`Audio file "${safeName}" not found`);
+    }
+    return fullPath;
+  }
+
+  getHistory(userId: string, limit = 50) {
+    const rows = this.dbService.connection
+      .prepare(
+        `SELECT id, text_preview, char_count, voice, language, speed, filename, sample_rate, created_at
+         FROM tts_generations
+         WHERE user_id = ?
+         ORDER BY created_at DESC
+         LIMIT ?`,
+      )
+      .all(userId, Math.min(100, Math.max(1, limit))) as Array<{
+      id: string;
+      text_preview: string;
+      char_count: number;
+      voice: string;
+      language: string;
+      speed: number;
+      filename: string;
+      sample_rate: number;
+      created_at: string;
+    }>;
+
+    return rows.map((r) => ({
+      id: r.id,
+      textPreview: r.text_preview,
+      charCount: r.char_count,
+      voice: r.voice,
+      language: r.language,
+      speed: r.speed,
+      filename: r.filename,
+      sampleRate: r.sample_rate,
+      audioUrl: `/tts/audio/${encodeURIComponent(r.filename)}`,
+      createdAt: r.created_at,
+    }));
+  }
+
+  deleteHistoryItem(userId: string, id: string) {
+    const db = this.dbService.connection;
+    const row = db
+      .prepare(
+        'SELECT id, filename FROM tts_generations WHERE id = ? AND user_id = ?',
+      )
+      .get(id, userId) as { id: string; filename: string } | undefined;
+
+    if (!row) {
+      throw new NotFoundException(`Generation "${id}" not found.`);
+    }
+
+    db.prepare('DELETE FROM tts_generations WHERE id = ?').run(id);
+    const filePath = path.join(this.audioDir, path.basename(row.filename));
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+
+    return { message: 'Audio generation deleted.', id };
+  }
+
+  async synthesizeForUser(
+    auth: AuthenticatedContext,
+    text: string,
+    options: SynthesizeOptions = {},
+  ): Promise<SynthesizeResult> {
+    const charCount = text.length;
+
+    if (charCount > auth.plan.max_chars_per_request) {
+      throw new BadRequestException(
+        `Text length (${charCount}) exceeds the ${auth.plan.max_chars_per_request} character/request limit on the ${auth.plan.name} plan.`,
+      );
+    }
+
+    if (auth.user.chars_used + charCount > auth.plan.monthly_char_limit) {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.PAYMENT_REQUIRED,
+          error: 'Monthly character quota exceeded',
+          message: `Monthly quota exceeded (${auth.user.chars_used}/${auth.plan.monthly_char_limit} chars used on ${auth.plan.name} plan). Upgrade your plan to continue.`,
+          charsUsed: auth.user.chars_used,
+          monthlyCharLimit: auth.plan.monthly_char_limit,
+        },
+        HttpStatus.PAYMENT_REQUIRED,
+      );
+    }
+
+    const engine = options.engine ?? 'omnivoice';
+    const voice = options.voice ?? 'af_heart';
+    const language =
+      options.language && options.language !== 'auto'
+        ? options.language
+        : engine === 'kokoro'
+          ? this.voiceLanguageCode(voice.slice(0, 2))
+          : 'auto';
+    const speed = options.speed ?? 1.0;
+
+    const synth = await this.runWorkerSynthesis(text, {
+      engine,
+      voice,
+      language,
+      speed,
+      gender: options.gender,
+      age: options.age,
+      pitch: options.pitch,
+      style: options.style,
+      accent: options.accent,
+      instruct: options.instruct,
+      refAudioBase64: options.refAudioBase64,
+      refText: options.refText,
+      filename: options.filename,
+    });
+
+    const generationId = randomUUID();
+    const createdAt = new Date().toISOString();
+    const db = this.dbService.connection;
+
+    db.prepare(
+      'UPDATE users SET chars_used = chars_used + ?, requests_used = requests_used + 1 WHERE id = ?',
+    ).run(charCount, auth.user.id);
+
+    db.prepare(
+      `INSERT INTO tts_generations (
+        id, user_id, api_key_id, text_preview, char_count,
+        voice, language, speed, filename, sample_rate, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      generationId,
+      auth.user.id,
+      auth.apiKeyId,
+      text.slice(0, 140),
+      charCount,
+      voice,
+      language,
+      speed,
+      synth.filename,
+      synth.sampleRate,
+      createdAt,
+    );
+
+    const newCharsUsed = auth.user.chars_used + charCount;
+    return {
+      id: generationId,
+      ...synth,
+      charsUsed: charCount,
+      remainingChars: Math.max(0, auth.plan.monthly_char_limit - newCharsUsed),
+    };
+  }
+
+  protected async runWorkerSynthesis(
+    text: string,
+    options: SynthesizeOptions = {},
+  ): Promise<{
+    filename: string;
+    filePath: string;
+    sampleRate: number;
+    audioUrl: string;
+  }> {
+    await this.ensureWorkerStarted();
+
+    if (!this.worker || this.worker.killed) {
+      throw new InternalServerErrorException('TTS worker is not running');
+    }
+
+    fs.mkdirSync(this.audioDir, { recursive: true });
+
+    const filename = this.buildSafeFilename(options.filename);
+    const outputPath = path.join(this.audioDir, filename);
+    const id = randomUUID();
+
+    const result = await new Promise<{ outputPath: string; sampleRate: number }>(
+      (resolve, reject) => {
+        this.pending.set(id, { resolve, reject });
+        const payload = JSON.stringify({
+          id,
+          text,
+          outputPath,
+          engine: options.engine ?? 'omnivoice',
+          language: options.language,
+          voice: options.voice,
+          speed: options.speed,
+          gender: options.gender,
+          age: options.age,
+          pitch: options.pitch,
+          style: options.style,
+          accent: options.accent,
+          instruct: options.instruct,
+          refAudioBase64: options.refAudioBase64,
+          refText: options.refText,
+        });
+        this.worker!.stdin.write(`${payload}\n`);
+      },
+    );
+
+    return {
+      filename,
+      filePath: result.outputPath,
+      sampleRate: result.sampleRate,
+      audioUrl: `/tts/audio/${encodeURIComponent(filename)}`,
+    };
+  }
+
+  private voiceLanguageCode(prefix: string): string {
+    const map: Record<string, string> = {
+      af: 'en-us',
+      am: 'en-us',
+      bf: 'en-gb',
+      bm: 'en-gb',
+      ef: 'es',
+      em: 'es',
+      ff: 'fr-fr',
+      hf: 'hi',
+      hm: 'hi',
+      if: 'it',
+      im: 'it',
+      jf: 'ja',
+      jm: 'ja',
+      pf: 'pt-br',
+      pm: 'pt-br',
+      zf: 'cmn',
+      zm: 'cmn',
+    };
+    return map[prefix] ?? 'en-us';
+  }
+
+  private describeAccent(prefix: string): string {
+    const map: Record<string, string> = {
+      af: 'American English',
+      am: 'American English',
+      bf: 'British English',
+      bm: 'British English',
+      ef: 'Spanish',
+      em: 'Spanish',
+      ff: 'French',
+      hf: 'Hindi',
+      hm: 'Hindi',
+      if: 'Italian',
+      im: 'Italian',
+      jf: 'Japanese',
+      jm: 'Japanese',
+      pf: 'Portuguese',
+      pm: 'Portuguese',
+      zf: 'Mandarin Chinese',
+      zm: 'Mandarin Chinese',
+    };
+    return map[prefix] ?? 'Multilingual';
+  }
+
+  private buildSafeFilename(requested?: string): string {
+    if (requested && requested.trim()) {
+      const base = path
+        .basename(requested.trim())
+        .replace(/[^a-zA-Z0-9._-]/g, '_');
+      return base.toLowerCase().endsWith('.wav') ? base : `${base}.wav`;
+    }
+    return `tts_${Date.now()}_${randomUUID().slice(0, 8)}.wav`;
+  }
+
+  private ensureWorkerStarted(): Promise<void> {
+    if (this.readyPromise) {
+      return this.readyPromise;
+    }
+
+    this.readyPromise = new Promise<void>((resolveReady, rejectReady) => {
+      this.logger.log(
+        `Starting Python TTS worker (${this.pythonBin} ${this.workerScript})`,
+      );
+
+      const child = spawn(this.pythonBin, [this.workerScript], {
+        cwd: this.backendRoot,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      this.worker = child;
+
+      const rl = readline.createInterface({ input: child.stdout });
+      let settledReady = false;
+
+      rl.on('line', (line) => {
+        if (!line.trim()) return;
+        let msg: any;
+        try {
+          msg = JSON.parse(line);
+        } catch {
+          this.logger.warn(`Unexpected worker stdout: ${line}`);
+          return;
+        }
+
+        if (msg.status === 'ready') {
+          this.isReady = true;
+          this.device = msg.device ?? 'unknown';
+          this.availableEngines = Array.isArray(msg.engines) ? msg.engines : [];
+          this.availableVoices = Array.isArray(msg.voices) ? msg.voices : [];
+          this.logger.log(
+            `TTS worker ready on device=${this.device} (${this.availableVoices.length} voices)`,
+          );
+          if (!settledReady) {
+            settledReady = true;
+            resolveReady();
+          }
+          return;
+        }
+
+        if (msg.id && this.pending.has(msg.id)) {
+          const entry = this.pending.get(msg.id)!;
+          this.pending.delete(msg.id);
+          if (msg.ok) {
+            entry.resolve({
+              outputPath: msg.outputPath,
+              sampleRate: msg.sampleRate ?? 24000,
+            });
+          } else {
+            entry.reject(
+              new InternalServerErrorException(msg.error ?? 'TTS failed'),
+            );
+          }
+        }
+      });
+
+      child.stderr.on('data', (chunk: Buffer) => {
+        const text = chunk.toString().trim();
+        if (text) {
+          this.logger.log(`[worker] ${text}`);
+        }
+      });
+
+      child.on('exit', (code, signal) => {
+        this.logger.warn(
+          `Python worker exited (code=${code}, signal=${signal})`,
+        );
+        this.isReady = false;
+        this.worker = null;
+        this.readyPromise = null;
+
+        const err = new InternalServerErrorException(
+          `TTS worker exited unexpectedly (code=${code})`,
+        );
+        if (!settledReady) {
+          settledReady = true;
+          rejectReady(err);
+        }
+        for (const [, entry] of this.pending) {
+          entry.reject(err);
+        }
+        this.pending.clear();
+      });
+    });
+
+    return this.readyPromise;
+  }
+}

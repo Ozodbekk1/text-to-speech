@@ -1,0 +1,550 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import {
+  DatabaseService,
+  PlanRecord,
+  UserRecord,
+} from '../database/database.service';
+import { TopUpDto, UpdatePlanAdminDto, UpdateUserAdminDto } from './admin.dto';
+
+@Injectable()
+export class AdminService {
+  constructor(private readonly dbService: DatabaseService) {}
+
+  getDashboardStats() {
+    const db = this.dbService.connection;
+
+    const userStats = db
+      .prepare(
+        `SELECT
+          COUNT(*) as totalUsers,
+          SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) as activeUsers,
+          SUM(CASE WHEN role = 'admin' THEN 1 ELSE 0 END) as totalAdmins,
+          COALESCE(SUM(balance_cents), 0) as totalUserBalanceCents
+         FROM users`,
+      )
+      .get() as {
+      totalUsers: number;
+      activeUsers: number;
+      totalAdmins: number;
+      totalUserBalanceCents: number;
+    };
+
+    const planRows = db
+      .prepare(
+        `SELECT plan_id as planId, COUNT(*) as count FROM users GROUP BY plan_id`,
+      )
+      .all() as Array<{ planId: string; count: number }>;
+
+    const genStats = db
+      .prepare(
+        `SELECT COUNT(*) as totalGenerations, COALESCE(SUM(char_count), 0) as totalCharsGenerated
+         FROM tts_generations`,
+      )
+      .get() as { totalGenerations: number; totalCharsGenerated: number };
+
+    const txStats = db
+      .prepare(
+        `SELECT
+          COALESCE(SUM(CASE WHEN type = 'topup' THEN amount_cents ELSE 0 END), 0) as totalTopupCents,
+          COALESCE(SUM(CASE WHEN type = 'plan_purchase' THEN ABS(amount_cents) ELSE 0 END), 0) as totalRevenueCents
+         FROM wallet_transactions`,
+      )
+      .get() as { totalTopupCents: number; totalRevenueCents: number };
+
+    const recentTransactions = this.listTransactions({ limit: 10, offset: 0 });
+
+    return {
+      users: {
+        total: userStats.totalUsers ?? 0,
+        active: userStats.activeUsers ?? 0,
+        admins: userStats.totalAdmins ?? 0,
+        byPlan: planRows,
+      },
+      tts: {
+        totalGenerations: genStats.totalGenerations ?? 0,
+        totalCharsGenerated: genStats.totalCharsGenerated ?? 0,
+      },
+      finance: {
+        totalTopupCents: txStats.totalTopupCents ?? 0,
+        totalTopupUsd: Number(((txStats.totalTopupCents ?? 0) / 100).toFixed(2)),
+        totalRevenueCents: txStats.totalRevenueCents ?? 0,
+        totalRevenueUsd: Number(((txStats.totalRevenueCents ?? 0) / 100).toFixed(2)),
+        totalUserBalanceCents: userStats.totalUserBalanceCents ?? 0,
+        totalUserBalanceUsd: Number(
+          ((userStats.totalUserBalanceCents ?? 0) / 100).toFixed(2),
+        ),
+      },
+      recentTransactions: recentTransactions.transactions,
+    };
+  }
+
+  listUsers(query: {
+    search?: string;
+    planId?: string;
+    limit?: number;
+    offset?: number;
+  }) {
+    const db = this.dbService.connection;
+    const limit = Math.min(100, Math.max(1, query.limit ?? 25));
+    const offset = Math.max(0, query.offset ?? 0);
+
+    const conditions: string[] = [];
+    const params: Array<string | number> = [];
+
+    if (query.search?.trim()) {
+      conditions.push('(u.email LIKE ? OR u.name LIKE ?)');
+      const term = `%${query.search.trim()}%`;
+      params.push(term, term);
+    }
+    if (query.planId?.trim()) {
+      conditions.push('u.plan_id = ?');
+      params.push(query.planId.trim());
+    }
+
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+
+    const totalRow = db
+      .prepare(`SELECT COUNT(*) as total FROM users u ${where}`)
+      .get(...params) as { total: number };
+
+    const rows = db
+      .prepare(
+        `SELECT
+          u.id, u.email, u.name, u.role, u.balance_cents, u.is_active,
+          u.plan_id, u.period_start, u.chars_used, u.requests_used, u.created_at,
+          p.name as plan_name, p.monthly_char_limit,
+          (SELECT COUNT(*) FROM api_keys k WHERE k.user_id = u.id AND k.revoked_at IS NULL) as active_api_keys
+         FROM users u
+         JOIN plans p ON p.id = u.plan_id
+         ${where}
+         ORDER BY u.created_at DESC
+         LIMIT ? OFFSET ?`,
+      )
+      .all(...params, limit, offset) as Array<
+      Omit<UserRecord, 'password_hash'> & {
+        plan_name: string;
+        monthly_char_limit: number;
+        active_api_keys: number;
+      }
+    >;
+
+    return {
+      total: totalRow.total,
+      limit,
+      offset,
+      users: rows.map((u) => ({
+        id: u.id,
+        email: u.email,
+        name: u.name,
+        role: u.role,
+        isActive: Boolean(u.is_active),
+        balanceCents: u.balance_cents,
+        balanceUsd: Number((u.balance_cents / 100).toFixed(2)),
+        planId: u.plan_id,
+        planName: u.plan_name,
+        charsUsed: u.chars_used,
+        monthlyCharLimit: u.monthly_char_limit,
+        requestsUsed: u.requests_used,
+        activeApiKeys: u.active_api_keys,
+        periodStart: u.period_start,
+        createdAt: u.created_at,
+      })),
+    };
+  }
+
+  getUserDetails(userId: string) {
+    const db = this.dbService.connection;
+    const user = db
+      .prepare('SELECT * FROM users WHERE id = ?')
+      .get(userId) as unknown as UserRecord | undefined;
+
+    if (!user) {
+      throw new NotFoundException(`User "${userId}" not found.`);
+    }
+
+    const plan = db
+      .prepare('SELECT * FROM plans WHERE id = ?')
+      .get(user.plan_id) as unknown as PlanRecord;
+
+    const apiKeys = db
+      .prepare(
+        `SELECT id, name, key_prefix, last_used_at, revoked_at, created_at
+         FROM api_keys WHERE user_id = ? ORDER BY created_at DESC`,
+      )
+      .all(userId);
+
+    const transactions = this.listTransactions({ userId, limit: 25, offset: 0 });
+    const generations = this.listGenerations({ userId, limit: 25, offset: 0 });
+
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        isActive: Boolean(user.is_active),
+        balanceCents: user.balance_cents,
+        balanceUsd: Number((user.balance_cents / 100).toFixed(2)),
+        planId: user.plan_id,
+        planName: plan.name,
+        charsUsed: user.chars_used,
+        monthlyCharLimit: plan.monthly_char_limit,
+        requestsUsed: user.requests_used,
+        periodStart: user.period_start,
+        createdAt: user.created_at,
+      },
+      apiKeys,
+      transactions: transactions.transactions,
+      generations: generations.generations,
+    };
+  }
+
+  topUpUser(adminId: string, userId: string, dto: TopUpDto) {
+    const cents = this.resolveCents(dto);
+    const db = this.dbService.connection;
+    const user = db
+      .prepare('SELECT id, email, balance_cents FROM users WHERE id = ?')
+      .get(userId) as
+      | { id: string; email: string; balance_cents: number }
+      | undefined;
+
+    if (!user) {
+      throw new NotFoundException(`User "${userId}" not found.`);
+    }
+
+    const newBalance = user.balance_cents + cents;
+    const txId = randomUUID();
+    const createdAt = new Date().toISOString();
+
+    db.prepare('UPDATE users SET balance_cents = ? WHERE id = ?').run(
+      newBalance,
+      userId,
+    );
+
+    db.prepare(
+      `INSERT INTO wallet_transactions (id, user_id, admin_id, type, amount_cents, balance_after_cents, note, created_at)
+       VALUES (?, ?, ?, 'topup', ?, ?, ?, ?)`,
+    ).run(
+      txId,
+      userId,
+      adminId,
+      cents,
+      newBalance,
+      dto.note?.trim() || 'Admin balance top-up',
+      createdAt,
+    );
+
+    return {
+      message: `Topped up $${(cents / 100).toFixed(2)} for ${user.email}.`,
+      userId,
+      balanceCents: newBalance,
+      balanceUsd: Number((newBalance / 100).toFixed(2)),
+      transaction: {
+        id: txId,
+        type: 'topup',
+        amountCents: cents,
+        amountUsd: Number((cents / 100).toFixed(2)),
+        balanceAfterCents: newBalance,
+        note: dto.note?.trim() || 'Admin balance top-up',
+        createdAt,
+      },
+    };
+  }
+
+  debitUser(adminId: string, userId: string, dto: TopUpDto) {
+    const cents = this.resolveCents(dto);
+    const db = this.dbService.connection;
+    const user = db
+      .prepare('SELECT id, email, balance_cents FROM users WHERE id = ?')
+      .get(userId) as
+      | { id: string; email: string; balance_cents: number }
+      | undefined;
+
+    if (!user) {
+      throw new NotFoundException(`User "${userId}" not found.`);
+    }
+    if (user.balance_cents < cents) {
+      throw new BadRequestException(
+        `Cannot debit $${(cents / 100).toFixed(2)}; user balance is only $${(user.balance_cents / 100).toFixed(2)}.`,
+      );
+    }
+
+    const newBalance = user.balance_cents - cents;
+    const txId = randomUUID();
+    const createdAt = new Date().toISOString();
+
+    db.prepare('UPDATE users SET balance_cents = ? WHERE id = ?').run(
+      newBalance,
+      userId,
+    );
+
+    db.prepare(
+      `INSERT INTO wallet_transactions (id, user_id, admin_id, type, amount_cents, balance_after_cents, note, created_at)
+       VALUES (?, ?, ?, 'debit', ?, ?, ?, ?)`,
+    ).run(
+      txId,
+      userId,
+      adminId,
+      -cents,
+      newBalance,
+      dto.note?.trim() || 'Admin balance adjustment',
+      createdAt,
+    );
+
+    return {
+      message: `Debited $${(cents / 100).toFixed(2)} from ${user.email}.`,
+      userId,
+      balanceCents: newBalance,
+      balanceUsd: Number((newBalance / 100).toFixed(2)),
+      transactionId: txId,
+    };
+  }
+
+  updateUser(userId: string, dto: UpdateUserAdminDto) {
+    const db = this.dbService.connection;
+    const user = db
+      .prepare('SELECT id FROM users WHERE id = ?')
+      .get(userId) as { id: string } | undefined;
+
+    if (!user) {
+      throw new NotFoundException(`User "${userId}" not found.`);
+    }
+
+    if (dto.planId !== undefined) {
+      const plan = db
+        .prepare('SELECT id FROM plans WHERE id = ?')
+        .get(dto.planId) as { id: string } | undefined;
+      if (!plan) {
+        throw new NotFoundException(`Plan "${dto.planId}" not found.`);
+      }
+      db.prepare('UPDATE users SET plan_id = ? WHERE id = ?').run(
+        dto.planId,
+        userId,
+      );
+    }
+
+    if (dto.role !== undefined) {
+      db.prepare('UPDATE users SET role = ? WHERE id = ?').run(dto.role, userId);
+    }
+
+    if (dto.isActive !== undefined) {
+      db.prepare('UPDATE users SET is_active = ? WHERE id = ?').run(
+        dto.isActive ? 1 : 0,
+        userId,
+      );
+    }
+
+    if (dto.resetUsage) {
+      db.prepare(
+        'UPDATE users SET chars_used = 0, requests_used = 0 WHERE id = ?',
+      ).run(userId);
+    }
+
+    return this.getUserDetails(userId);
+  }
+
+  listTransactions(query: {
+    userId?: string;
+    type?: string;
+    limit?: number;
+    offset?: number;
+  }) {
+    const db = this.dbService.connection;
+    const limit = Math.min(100, Math.max(1, query.limit ?? 30));
+    const offset = Math.max(0, query.offset ?? 0);
+
+    const conditions: string[] = [];
+    const params: Array<string | number> = [];
+
+    if (query.userId) {
+      conditions.push('t.user_id = ?');
+      params.push(query.userId);
+    }
+    if (query.type) {
+      conditions.push('t.type = ?');
+      params.push(query.type);
+    }
+
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+
+    const totalRow = db
+      .prepare(`SELECT COUNT(*) as total FROM wallet_transactions t ${where}`)
+      .get(...params) as { total: number };
+
+    const rows = db
+      .prepare(
+        `SELECT
+          t.id, t.user_id, u.email as user_email, t.admin_id,
+          a.email as admin_email, t.type, t.amount_cents,
+          t.balance_after_cents, t.note, t.created_at
+         FROM wallet_transactions t
+         JOIN users u ON u.id = t.user_id
+         LEFT JOIN users a ON a.id = t.admin_id
+         ${where}
+         ORDER BY t.created_at DESC
+         LIMIT ? OFFSET ?`,
+      )
+      .all(...params, limit, offset) as Array<{
+      id: string;
+      user_id: string;
+      user_email: string;
+      admin_id: string | null;
+      admin_email: string | null;
+      type: string;
+      amount_cents: number;
+      balance_after_cents: number;
+      note: string | null;
+      created_at: string;
+    }>;
+
+    return {
+      total: totalRow.total,
+      limit,
+      offset,
+      transactions: rows.map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        userEmail: r.user_email,
+        adminId: r.admin_id,
+        adminEmail: r.admin_email,
+        type: r.type,
+        amountCents: r.amount_cents,
+        amountUsd: Number((r.amount_cents / 100).toFixed(2)),
+        balanceAfterCents: r.balance_after_cents,
+        balanceAfterUsd: Number((r.balance_after_cents / 100).toFixed(2)),
+        note: r.note,
+        createdAt: r.created_at,
+      })),
+    };
+  }
+
+  listPlans() {
+    const rows = this.dbService.connection
+      .prepare('SELECT * FROM plans ORDER BY price_monthly_cents ASC')
+      .all() as unknown as PlanRecord[];
+
+    return rows.map((p) => ({
+      id: p.id,
+      name: p.name,
+      description: p.description,
+      priceMonthlyCents: p.price_monthly_cents,
+      priceMonthlyUsd: Number((p.price_monthly_cents / 100).toFixed(2)),
+      monthlyCharLimit: p.monthly_char_limit,
+      rpmLimit: p.rpm_limit,
+      maxCharsPerRequest: p.max_chars_per_request,
+      maxApiKeys: p.max_api_keys,
+      features: JSON.parse(p.features_json) as string[],
+    }));
+  }
+
+  updatePlan(planId: string, dto: UpdatePlanAdminDto) {
+    const db = this.dbService.connection;
+    const plan = db
+      .prepare('SELECT * FROM plans WHERE id = ?')
+      .get(planId) as unknown as PlanRecord | undefined;
+
+    if (!plan) {
+      throw new NotFoundException(`Plan "${planId}" not found.`);
+    }
+
+    db.prepare(
+      `UPDATE plans SET
+        description = ?,
+        price_monthly_cents = ?,
+        monthly_char_limit = ?,
+        rpm_limit = ?,
+        max_chars_per_request = ?,
+        max_api_keys = ?,
+        features_json = ?
+       WHERE id = ?`,
+    ).run(
+      dto.description ?? plan.description,
+      dto.priceMonthlyCents ?? plan.price_monthly_cents,
+      dto.monthlyCharLimit ?? plan.monthly_char_limit,
+      dto.rpmLimit ?? plan.rpm_limit,
+      dto.maxCharsPerRequest ?? plan.max_chars_per_request,
+      dto.maxApiKeys ?? plan.max_api_keys,
+      dto.features ? JSON.stringify(dto.features) : plan.features_json,
+      planId,
+    );
+
+    return this.listPlans().find((p) => p.id === planId);
+  }
+
+  listGenerations(query: {
+    userId?: string;
+    limit?: number;
+    offset?: number;
+  }) {
+    const db = this.dbService.connection;
+    const limit = Math.min(100, Math.max(1, query.limit ?? 30));
+    const offset = Math.max(0, query.offset ?? 0);
+
+    const where = query.userId ? 'WHERE g.user_id = ?' : '';
+    const params = query.userId ? [query.userId] : [];
+
+    const totalRow = db
+      .prepare(`SELECT COUNT(*) as total FROM tts_generations g ${where}`)
+      .get(...params) as { total: number };
+
+    const rows = db
+      .prepare(
+        `SELECT g.*, u.email as user_email
+         FROM tts_generations g
+         JOIN users u ON u.id = g.user_id
+         ${where}
+         ORDER BY g.created_at DESC
+         LIMIT ? OFFSET ?`,
+      )
+      .all(...params, limit, offset) as Array<{
+      id: string;
+      user_id: string;
+      user_email: string;
+      text_preview: string;
+      char_count: number;
+      voice: string;
+      language: string;
+      speed: number;
+      filename: string;
+      sample_rate: number;
+      created_at: string;
+    }>;
+
+    return {
+      total: totalRow.total,
+      limit,
+      offset,
+      generations: rows.map((g) => ({
+        id: g.id,
+        userId: g.user_id,
+        userEmail: g.user_email,
+        textPreview: g.text_preview,
+        charCount: g.char_count,
+        voice: g.voice,
+        language: g.language,
+        speed: g.speed,
+        filename: g.filename,
+        sampleRate: g.sample_rate,
+        audioUrl: `/tts/audio/${encodeURIComponent(g.filename)}`,
+        createdAt: g.created_at,
+      })),
+    };
+  }
+
+  private resolveCents(dto: TopUpDto): number {
+    if (dto.amountCents !== undefined) {
+      return dto.amountCents;
+    }
+    if (dto.amountUsd !== undefined) {
+      return Math.round(dto.amountUsd * 100);
+    }
+    throw new BadRequestException(
+      'Provide either "amountUsd" or "amountCents".',
+    );
+  }
+}
