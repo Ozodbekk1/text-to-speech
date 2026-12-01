@@ -1,7 +1,9 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import {
+  AlertTriangle,
   CheckCircle2,
   ClipboardPaste,
   Clock,
@@ -10,11 +12,13 @@ import {
   Sparkles,
   Trash2,
   Wand2,
+  Zap,
 } from 'lucide-react';
 import type { GenStage } from '@/hooks/use-tts-studio';
 import type { SynthesizeResponse, TtsEngine } from '@/lib/api/api.types';
 import { ErrorBanner } from '@/components/common/FeedbackBlocks';
 import { WaveformPlayer } from '@/components/audio/WaveformPlayer';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -45,6 +49,7 @@ interface StudioEditorCardProps {
   isOverMonthlyQuota: boolean;
   isEngineAvailable: boolean;
   isBusy: boolean;
+  elapsedMs: number;
   stage: GenStage;
   error: string | null;
   result: SynthesizeResponse | null;
@@ -68,6 +73,7 @@ export function StudioEditorCard({
   isOverMonthlyQuota,
   isEngineAvailable,
   isBusy,
+  elapsedMs,
   stage,
   error,
   result,
@@ -157,18 +163,52 @@ export function StudioEditorCard({
             </div>
           </div>
 
+          {(isOverRequestLimit || isOverMonthlyQuota) && (
+            <Alert variant="destructive">
+              <AlertTriangle className="size-4" />
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span>
+                  {isOverRequestLimit
+                    ? `Script length (${formatNumber(text.length)} chars) exceeds your plan's ${formatNumber(maxChars)} chars/request limit.`
+                    : `This script requires ${formatNumber(costTokens)} tokens, but you have ${formatNumber(remainingChars)} tokens left this month.`}
+                </span>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  render={<Link href="/billing" />}
+                >
+                  Upgrade Plan
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
+
           {error && <ErrorBanner title="Synthesis failed" message={error} />}
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               {stage === 'ready' && (
-                <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
+                <CheckCircle2 className="size-4 text-emerald-500" />
               )}
-              {isBusy && <Loader2 className="size-4 animate-spin" />}
-              <span>{STAGE_LABEL[stage]}</span>
+              {isBusy && <Loader2 className="size-4 animate-spin text-primary" />}
+              <span className="tabular-nums">
+                {isBusy
+                  ? `${STAGE_LABEL[stage]} (${(elapsedMs / 1000).toFixed(1)}s)`
+                  : STAGE_LABEL[stage]}
+              </span>
               <Badge variant="outline">
                 {formatEngineLabel(engine)}
               </Badge>
+              {result?.generationMs && !isBusy && (
+                <Badge
+                  variant="secondary"
+                  className="border border-primary/25 bg-primary/10 font-mono text-[11px] tabular-nums text-primary"
+                >
+                  <Zap className="size-3" />
+                  {(result.generationMs / 1000).toFixed(1)}s
+                  {result.speedLabel ? ` · ${result.speedLabel}` : ''}
+                </Badge>
+              )}
             </div>
 
             <Button
@@ -203,7 +243,11 @@ export function StudioEditorCard({
         <WaveformPlayer
           src={result.audioUrl}
           filename={result.filename}
-          subtitle={`${result.sampleRate.toLocaleString()} Hz WAV`}
+          subtitle={`${result.sampleRate.toLocaleString()} Hz WAV${
+            result.generationMs
+              ? ` · Rendered in ${(result.generationMs / 1000).toFixed(1)}s`
+              : ''
+          }${result.speedLabel ? ` · ${result.speedLabel}` : ''}`}
           title={text.trim().slice(0, 72) || result.filename}
         />
       )}

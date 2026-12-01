@@ -36,10 +36,10 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+        <p className="text-xs font-semibold uppercase tracking-widest text-primary">
           Preferences
         </p>
-        <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight">
+        <h1 className="mt-1 font-display text-3xl font-bold tracking-tight">
           Account Settings
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -47,7 +47,7 @@ export default function SettingsPage() {
         </p>
       </div>
 
-      <Card>
+      <Card className="border-border/80 bg-card/90 backdrop-blur-sm">
         <CardHeader>
           <div className="flex items-center gap-2">
             <User className="size-4 text-muted-foreground" />
@@ -91,7 +91,7 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="border-border/80 bg-card/90 backdrop-blur-sm">
         <CardHeader>
           <CardTitle>Appearance</CardTitle>
           <CardDescription>
@@ -105,7 +105,11 @@ export default function SettingsPage() {
               <Button
                 key={opt.value}
                 variant={theme === opt.value ? 'default' : 'outline'}
-                className="h-auto flex-col gap-1.5 py-3"
+                className={
+                  theme === opt.value
+                    ? 'voiceone-gradient-cta h-auto flex-col gap-1.5 border-0 py-3 font-semibold'
+                    : 'h-auto flex-col gap-1.5 py-3'
+                }
                 onClick={() => setTheme(opt.value)}
               >
                 <opt.icon className="size-4" />

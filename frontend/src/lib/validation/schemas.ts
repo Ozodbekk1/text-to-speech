@@ -39,7 +39,7 @@ export const walletAdjustmentSchema = z.object({
   amountUsd: z
     .number({ error: 'Enter a valid USD amount.' })
     .min(0.01, 'Amount must be at least $0.01.')
-    .max(100000, 'Amount is too large.'),
+    .max(10000, 'Maximum amount is $10,000.00 per transaction.'),
   note: z.string().max(200, 'Note must be at most 200 characters.').optional(),
 });
 

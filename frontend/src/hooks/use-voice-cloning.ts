@@ -140,8 +140,11 @@ export function useVoiceCloning() {
         refreshSession(),
       ]);
       const usedTokens = synth.tokensUsed ?? synth.charsUsed;
-      toast.success('Cloned speech generated', {
-        description: `${formatNumber(usedTokens)} tokens used · ${formatNumber(synth.remainingChars)} remaining`,
+      const renderedSec = synth.generationMs
+        ? ` · ${(synth.generationMs / 1000).toFixed(1)}s`
+        : '';
+      toast.success(`Cloned speech generated${renderedSec}`, {
+        description: `${formatNumber(usedTokens)} tokens used · ${synth.speedLabel ?? 'Standard Speed'} · ${formatNumber(synth.remainingChars)} left`,
       });
     } catch (err) {
       setError(

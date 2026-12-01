@@ -3,6 +3,7 @@
 export type UserRole = 'user' | 'admin';
 export type PlanId = 'free' | 'pro' | 'business';
 export type TtsEngine = 'omnivoice' | 'kokoro';
+export type SpeedMode = 'standard' | 'fast' | 'turbo';
 export type GenerationSource =
   | 'studio'
   | 'voice_design'
@@ -52,6 +53,9 @@ export interface Plan {
   maxCharsPerRequest: number;
   maxApiKeys: number;
   features: string[];
+  speedTier: SpeedMode;
+  speedLabel: string;
+  queuePriority: string;
 }
 
 export interface AuthSession {
@@ -103,6 +107,7 @@ export interface SynthesizeRequest {
   refText?: string;
   filename?: string;
   isPreview?: boolean;
+  speedMode?: SpeedMode;
   source?: GenerationSource;
 }
 
@@ -118,6 +123,9 @@ export interface SynthesizeResponse {
   costMultiplier?: number;
   source?: GenerationSource;
   remainingChars: number;
+  generationMs?: number;
+  speedMode?: SpeedMode;
+  speedLabel?: string;
 }
 
 export interface TtsHistoryItem {
@@ -141,6 +149,9 @@ export type PlanChangeType = 'same' | 'upgrade' | 'downgrade';
 export interface BillingUsage {
   planId: PlanId;
   planName: string;
+  speedTier?: SpeedMode;
+  speedLabel?: string;
+  queuePriority?: string;
   balanceCents: number;
   balanceUsd: number;
   periodStart: string;

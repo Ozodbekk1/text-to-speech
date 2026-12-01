@@ -101,4 +101,33 @@ describe('AdminService', () => {
     const stats = adminService.getDashboardStats();
     expect(stats.tts.totalGenerations).toBe(0);
   });
+
+  it('enforces the $10,000 maximum wallet top-up limit', async () => {
+    const admin = dbService.connection
+      .prepare(`SELECT id FROM users WHERE role = 'admin' LIMIT 1`)
+      .get() as { id: string };
+    const reg = await authService.register({
+      email: 'wallet-limit@voiceone.test',
+      password: 'Password123!',
+      name: 'Wallet Tester',
+    });
+
+    const ok = adminService.topUpUser(admin.id, reg.user.id, {
+      amountUsd: 10000,
+      note: 'Max allowed top-up',
+    });
+    expect(ok.balanceUsd).toBe(10000);
+
+    expect(() =>
+      adminService.topUpUser(admin.id, reg.user.id, {
+        amountUsd: 10000.01,
+      }),
+    ).toThrow(BadRequestException);
+
+    expect(() =>
+      adminService.topUpUser(admin.id, reg.user.id, {
+        amountCents: 1_000_001,
+      }),
+    ).toThrow(BadRequestException);
+  });
 });

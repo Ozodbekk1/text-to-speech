@@ -2,10 +2,11 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Check, Info } from 'lucide-react';
+import { Check, Info, Zap } from 'lucide-react';
 import { usePlans } from '@/hooks/use-billing';
 import { useAuth } from '@/providers/app-providers';
 import { MonthlyPlanEstimator } from '@/components/billing/MonthlyPlanEstimator';
+import { SpeedTierComparison } from '@/components/billing/SpeedTierComparison';
 import { ErrorBanner } from '@/components/common/FeedbackBlocks';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -28,14 +29,15 @@ export default function PublicPricingPage() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-2xl text-center">
-        <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-          Pricing
-        </p>
-        <h1 className="mt-2 font-display text-4xl font-semibold tracking-tight sm:text-5xl">
-          Plans that grow with your audio output
+        <Badge variant="outline" className="border-primary/30 text-primary">
+          Pricing &amp; Speed Tiers
+        </Badge>
+        <h1 className="mt-3 font-display text-4xl font-bold tracking-tight sm:text-5xl">
+          Plans that scale your{' '}
+          <span className="voiceone-gradient-text">speed &amp; audio output</span>
         </h1>
         <p className="mt-3 text-base text-muted-foreground">
-          All prices and monthly token quotas are loaded live from the platform. Paid tiers deduct directly from your administrator-funded wallet balance.
+          All prices, monthly token quotas, and synthesis speed tiers are loaded live. Higher plans unlock priority queues and up to 3x faster neural rendering.
         </p>
       </div>
 
@@ -63,8 +65,8 @@ export default function PublicPricingPage() {
                 key={plan.id}
                 className={
                   featured
-                    ? 'flex flex-col border-primary ring-1 ring-primary/25'
-                    : 'flex flex-col'
+                    ? 'flex flex-col border-primary/50 bg-gradient-to-b from-primary/8 via-card to-card shadow-lg ring-1 ring-primary/25'
+                    : 'flex flex-col border-border/80 bg-card/90 transition-all duration-200 hover:border-primary/35 hover:shadow-md'
                 }
               >
                 <CardHeader>
@@ -75,15 +77,29 @@ export default function PublicPricingPage() {
                     {isCurrent ? (
                       <Badge>Current Plan</Badge>
                     ) : featured ? (
-                      <Badge variant="secondary">Recommended</Badge>
+                      <Badge className="voiceone-gradient-cta border-0 font-semibold">
+                        Recommended
+                      </Badge>
                     ) : null}
                   </div>
                   <CardDescription>{plan.description}</CardDescription>
                   <div className="mt-4 flex items-baseline gap-1">
-                    <span className="font-display text-4xl font-semibold">
+                    <span className="font-display text-4xl font-bold tabular-nums">
                       {formatUsd(plan.priceMonthlyUsd)}
                     </span>
                     <span className="text-xs text-muted-foreground">/ month</span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <Badge
+                      variant="secondary"
+                      className="border border-primary/25 bg-primary/10 text-[11px] text-primary"
+                    >
+                      <Zap className="size-3" />
+                      {plan.speedLabel}
+                    </Badge>
+                    <span className="text-[11px] text-muted-foreground">
+                      · {plan.queuePriority}
+                    </span>
                   </div>
                 </CardHeader>
 
@@ -126,7 +142,11 @@ export default function PublicPricingPage() {
                 <CardFooter>
                   <Button
                     variant={featured ? 'default' : 'outline'}
-                    className="w-full"
+                    className={
+                      featured
+                        ? 'voiceone-gradient-cta w-full border-0 font-semibold'
+                        : 'w-full'
+                    }
                     render={<Link href={isAuthenticated ? '/billing' : '/register'} />}
                   >
                     {isCurrent
@@ -141,6 +161,12 @@ export default function PublicPricingPage() {
           })}
         </div>
       )}
+
+      <div className="mt-10">
+        <SpeedTierComparison
+          activePlanId={isAuthenticated ? user?.planId : undefined}
+        />
+      </div>
 
       {plans.length > 0 && (
         <div className="mt-10">

@@ -22,9 +22,9 @@ import { formatNumber, formatUsd, MODEL_LABELS } from '@/lib/utils/format';
 type EstimatorEngine = 'kokoro' | 'omnivoice' | 'cloning';
 
 const ENGINE_MULTIPLIER: Record<EstimatorEngine, number> = {
-  kokoro: 3,
-  omnivoice: 5,
-  cloning: 8,
+  kokoro: 1,
+  omnivoice: 2,
+  cloning: 3,
 };
 
 const CHARS_PER_SPOKEN_MINUTE = 900;
@@ -133,9 +133,9 @@ export function MonthlyPlanEstimator({
                 onValueChange={(val) => setEngine(val as EstimatorEngine)}
               >
                 <TabsList className="grid w-full grid-cols-3">
-                  <TabsTrigger value="kokoro">{MODEL_LABELS.kokoro} (3x)</TabsTrigger>
-                  <TabsTrigger value="omnivoice">{MODEL_LABELS.omnivoice} (5x)</TabsTrigger>
-                  <TabsTrigger value="cloning">Cloning (8x)</TabsTrigger>
+                  <TabsTrigger value="kokoro">{MODEL_LABELS.kokoro} (1x)</TabsTrigger>
+                  <TabsTrigger value="omnivoice">{MODEL_LABELS.omnivoice} (2x)</TabsTrigger>
+                  <TabsTrigger value="cloning">Cloning (3x)</TabsTrigger>
                 </TabsList>
               </Tabs>
             </div>

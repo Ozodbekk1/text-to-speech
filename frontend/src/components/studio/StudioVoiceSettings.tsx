@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { Search } from 'lucide-react';
+import Link from 'next/link';
+import { Lock, Search, Zap } from 'lucide-react';
 import {
   AGE_OPTIONS,
   OMNI_PRESETS,
@@ -12,9 +13,11 @@ import type {
   Language,
   OmniVoiceAge,
   OmniVoicePitch,
+  SpeedMode,
   TtsEngine,
   Voice,
 } from '@/lib/api/api.types';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -52,6 +55,9 @@ interface StudioVoiceSettingsProps {
   onVoiceFilterChange: (q: string) => void;
   speed: number;
   onSpeedChange: (speed: number) => void;
+  speedMode: SpeedMode;
+  onSpeedModeChange: (mode: SpeedMode) => void;
+  maxAllowedSpeedMode: SpeedMode;
   gender: 'female' | 'male';
   onGenderChange: (g: 'female' | 'male') => void;
   age: OmniVoiceAge;
@@ -81,6 +87,9 @@ export function StudioVoiceSettings({
   onVoiceFilterChange,
   speed,
   onSpeedChange,
+  speedMode,
+  onSpeedModeChange,
+  maxAllowedSpeedMode,
   gender,
   onGenderChange,
   age,
@@ -118,7 +127,7 @@ export function StudioVoiceSettings({
                   !availableEngines.includes('kokoro')
                 }
               >
-                {MODEL_LABELS.kokoro} (3x)
+                {MODEL_LABELS.kokoro} (1x)
               </TabsTrigger>
               <TabsTrigger
                 value="omnivoice"
@@ -127,7 +136,7 @@ export function StudioVoiceSettings({
                   !availableEngines.includes('omnivoice')
                 }
               >
-                {MODEL_LABELS.omnivoice} (5x)
+                {MODEL_LABELS.omnivoice} (2x)
               </TabsTrigger>
             </TabsList>
           </Tabs>
@@ -304,10 +313,74 @@ export function StudioVoiceSettings({
           </div>
         )}
 
+        <div className="space-y-2 rounded-xl border border-primary/20 bg-primary/5 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <Label className="inline-flex items-center gap-1.5 text-xs font-semibold">
+              <Zap className="size-3.5 text-primary" />
+              Generation Speed
+            </Label>
+            <Badge
+              variant="secondary"
+              className="border border-primary/25 bg-primary/10 text-[10px] text-primary"
+            >
+              {speedMode === 'turbo'
+                ? '3x Ultra Turbo'
+                : speedMode === 'fast'
+                  ? '2x Priority Fast'
+                  : '1x Standard'}
+            </Badge>
+          </div>
+          <Tabs
+            value={speedMode}
+            onValueChange={(val) => onSpeedModeChange(val as SpeedMode)}
+          >
+            <TabsList className="grid w-full grid-cols-3">
+              <TabsTrigger value="standard" className="text-xs">
+                Standard
+              </TabsTrigger>
+              <TabsTrigger
+                value="fast"
+                disabled={maxAllowedSpeedMode === 'standard'}
+                className="gap-1 text-xs"
+              >
+                {maxAllowedSpeedMode === 'standard' && (
+                  <Lock className="size-3 opacity-70" />
+                )}
+                Fast 2x
+              </TabsTrigger>
+              <TabsTrigger
+                value="turbo"
+                disabled={maxAllowedSpeedMode !== 'turbo'}
+                className="gap-1 text-xs"
+              >
+                {maxAllowedSpeedMode !== 'turbo' && (
+                  <Lock className="size-3 opacity-70" />
+                )}
+                Turbo 3x
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+          {maxAllowedSpeedMode !== 'turbo' && (
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              {maxAllowedSpeedMode === 'standard'
+                ? 'Upgrade to Pro for 2x Priority Fast or Business for 3x Ultra Turbo queue.'
+                : 'Upgrade to Business to unlock Dedicated 3x Ultra Turbo acceleration.'}{' '}
+              <Link
+                href="/billing"
+                className="font-medium text-primary underline-offset-4 hover:underline"
+              >
+                Upgrade plan
+              </Link>
+            </p>
+          )}
+        </div>
+
         <div className="space-y-2 pt-1">
           <div className="flex items-center justify-between text-xs">
             <Label>Speaking Speed</Label>
-            <span className="font-mono font-medium">{speed.toFixed(2)}x</span>
+            <span className="font-mono font-medium tabular-nums">
+              {speed.toFixed(2)}x
+            </span>
           </div>
           <Slider
             min={0.5}

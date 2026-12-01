@@ -10,6 +10,7 @@ import type {
   OmniVoiceAge,
   OmniVoicePitch,
   RateLimitInfo,
+  SpeedMode,
   SynthesizeResponse,
   TtsEngine,
 } from '@/lib/api/api.types';
@@ -158,6 +159,29 @@ export function useTtsStudio() {
   const [error, setError] = React.useState<string | null>(null);
   const [rateLimit, setRateLimit] = React.useState<RateLimitInfo | null>(null);
   const [result, setResult] = React.useState<SynthesizeResponse | null>(null);
+  const [elapsedMs, setElapsedMs] = React.useState<number>(0);
+
+  const maxAllowedSpeedMode: SpeedMode =
+    usage?.planId === 'business'
+      ? 'turbo'
+      : usage?.planId === 'pro'
+        ? 'fast'
+        : 'standard';
+
+  const [selectedSpeedMode, setSelectedSpeedMode] =
+    React.useState<SpeedMode | null>(null);
+
+  const speedMode: SpeedMode = React.useMemo(() => {
+    const rank: Record<SpeedMode, number> = {
+      standard: 0,
+      fast: 1,
+      turbo: 2,
+    };
+    const desired = selectedSpeedMode ?? maxAllowedSpeedMode;
+    return rank[desired] <= rank[maxAllowedSpeedMode]
+      ? desired
+      : maxAllowedSpeedMode;
+  }, [selectedSpeedMode, maxAllowedSpeedMode]);
 
   const maxChars = usage?.maxCharsPerRequest ?? 400;
   const remainingChars = usage?.remainingChars ?? 0;
@@ -173,6 +197,16 @@ export function useTtsStudio() {
     Boolean(healthQuery.data?.ready) && availableEngines.includes(engine);
   const isBusy =
     stage === 'preparing' || stage === 'generating' || stage === 'processing';
+
+  React.useEffect(() => {
+    if (!isBusy) return;
+    const started = Date.now();
+    setElapsedMs(0);
+    const interval = window.setInterval(() => {
+      setElapsedMs(Date.now() - started);
+    }, 100);
+    return () => window.clearInterval(interval);
+  }, [isBusy]);
 
   const kokoroVoicesForLang = React.useMemo(() => {
     const byLang =
@@ -277,6 +311,7 @@ export function useTtsStudio() {
               language,
               voice,
               speed,
+              speedMode,
               source: 'studio' as const,
             }
           : {
@@ -284,6 +319,7 @@ export function useTtsStudio() {
               engine: 'omnivoice' as const,
               language,
               speed,
+              speedMode,
               gender: instruct.trim() ? undefined : gender,
               age: instruct.trim() ? undefined : age,
               pitch: instruct.trim() ? undefined : pitch,
@@ -315,8 +351,11 @@ export function useTtsStudio() {
       ]);
 
       const usedTokens = synth.tokensUsed ?? synth.charsUsed;
-      toast.success('Speech generated', {
-        description: `${formatNumber(usedTokens)} tokens used · ${formatNumber(synth.remainingChars)} remaining`,
+      const renderedSec = synth.generationMs
+        ? ` · ${(synth.generationMs / 1000).toFixed(1)}s`
+        : '';
+      toast.success(`Speech generated${renderedSec}`, {
+        description: `${formatNumber(usedTokens)} tokens used · ${synth.speedLabel ?? 'Standard Speed'} · ${formatNumber(synth.remainingChars)} left`,
       });
     } catch (err) {
       setStage('failed');
@@ -347,6 +386,10 @@ export function useTtsStudio() {
     setVoiceFilter,
     speed,
     setSpeed,
+    speedMode,
+    setSpeedMode: setSelectedSpeedMode,
+    maxAllowedSpeedMode,
+    elapsedMs,
     text,
     setText,
     gender,

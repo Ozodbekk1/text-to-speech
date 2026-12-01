@@ -38,9 +38,9 @@ describe('PricingService (Monthly Estimation & High-to-Small Plan Changes)', () 
 
   it('computes monthly forecast metrics (daily rate, projected monthly tokens, days left)', async () => {
     const userId = await createFundedUser(10_000);
-    // Start Pro plan 10 days ago with 20 days remaining
-    const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
-    const inTwentyDays = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString();
+    // Start Pro plan ~10 days ago (with 1-minute buffer against ms boundary) and 20 days remaining
+    const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000 + 60_000).toISOString();
+    const inTwentyDays = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000 - 60_000).toISOString();
     dbService.connection
       .prepare(
         `UPDATE users
@@ -56,7 +56,7 @@ describe('PricingService (Monthly Estimation & High-to-Small Plan Changes)', () 
     expect(usage.daysRemaining).toBe(20);
     expect(usage.dailyAverageTokens).toBe(5000);
     expect(usage.projectedMonthlyTokens).toBe(150_000);
-    expect(usage.estimatedDaysUntilExhausted).toBe(40);
+    expect(usage.estimatedDaysUntilExhausted).toBe(50);
     expect(usage.willAutoRenew).toBe(true);
   });
 

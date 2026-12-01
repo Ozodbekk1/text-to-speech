@@ -19,7 +19,7 @@ const FAQS = [
   {
     id: 'billing',
     q: 'How do monthly plans, upgrades, and downgrades work?',
-    a: 'Every new account starts on Free with 2,500 monthly tokens. Upgrades apply immediately with prorated credit for unused days. Downgrading from a higher tier to a smaller plan can be scheduled for the end of your current month ($0 today) or applied immediately with a prorated wallet refund.',
+    a: 'Every new account starts on Free with 10,000 monthly tokens (1x Voiceone Flash, 2x Voiceone 2.3, 3x Voice Cloning). Upgrades apply immediately with prorated credit for unused days, and higher plans unlock 2x Priority Fast and 3x Ultra Turbo queues. Downgrading can be scheduled for the end of your current month ($0 today) or applied immediately with a prorated wallet refund.',
   },
   {
     id: 'api',

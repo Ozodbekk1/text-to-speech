@@ -87,6 +87,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     this.migrateUsersTable();
     this.migrateGenerationsTable();
     this.seedPlans();
+    this.migrateLegacyPlanQuotas();
     this.seedDefaultAdmin();
     this.backfillPaidPlanCycles();
   }
@@ -322,52 +323,52 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       {
         id: 'free',
         name: 'Free',
-        description: 'For quick testing and trying out voices',
+        description: 'For quick testing and trying out studio voices',
         price_monthly_cents: 0,
-        monthly_char_limit: 2_500,
-        rpm_limit: 5,
-        max_chars_per_request: 400,
+        monthly_char_limit: 10_000,
+        rpm_limit: 10,
+        max_chars_per_request: 600,
         max_api_keys: 1,
         features_json: JSON.stringify([
-          '2,500 tokens / month',
-          'Up to 400 characters / request',
-          '5 requests / minute',
+          '10,000 tokens / month (~11 min Flash)',
+          'Up to 600 characters / request',
+          '10 requests / minute · Standard Speed',
           '1 developer API key',
-          'Kokoro (3x), OmniVoice (5x), Cloning (8x)',
+          'Voiceone Flash (1x), Voiceone 2.3 (2x), Cloning (3x)',
         ]),
       },
       {
         id: 'pro',
         name: 'Pro',
-        description: 'For creators and production apps',
+        description: 'For creators, podcasts, and production apps',
         price_monthly_cents: 1900,
-        monthly_char_limit: 250_000,
+        monthly_char_limit: 300_000,
         rpm_limit: 60,
         max_chars_per_request: 5_000,
         max_api_keys: 10,
         features_json: JSON.stringify([
-          '250,000 tokens / month',
+          '300,000 tokens / month (~5.5 hrs Flash)',
           'Up to 5,000 characters / request',
-          '60 requests / minute',
+          '60 requests / minute · 2x Priority Fast',
           'Up to 10 developer API keys',
-          'Full OmniVoice Design, Cloning & Kokoro',
+          'Full Voiceone 2.3 Design, Cloning & Voiceone Flash',
         ]),
       },
       {
         id: 'business',
         name: 'Business',
-        description: 'High-volume API access for teams',
+        description: 'High-volume Turbo API access for teams',
         price_monthly_cents: 7900,
         monthly_char_limit: 2_000_000,
         rpm_limit: 300,
         max_chars_per_request: 15_000,
         max_api_keys: 50,
         features_json: JSON.stringify([
-          '2,000,000 tokens / month',
+          '2,000,000 tokens / month (~37 hrs Flash)',
           'Up to 15,000 characters / request',
-          '300 requests / minute',
+          '300 requests / minute · 3x Ultra Turbo Queue',
           'Up to 50 developer API keys',
-          'Commercial usage & dedicated throughput',
+          'Commercial usage & dedicated Turbo priority',
         ]),
       },
     ];
@@ -394,5 +395,66 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         p.features_json,
       );
     }
+  }
+
+  private migrateLegacyPlanQuotas() {
+    // Only upgrade untouched legacy seeded rows so custom admin edits are preserved
+    this.db
+      .prepare(
+        `UPDATE plans
+         SET monthly_char_limit = 10000,
+             rpm_limit = 10,
+             max_chars_per_request = 600,
+             features_json = ?
+         WHERE id = 'free'
+           AND monthly_char_limit = 2500
+           AND max_chars_per_request = 400`,
+      )
+      .run(
+        JSON.stringify([
+          '10,000 tokens / month (~11 min Flash)',
+          'Up to 600 characters / request',
+          '10 requests / minute · Standard Speed',
+          '1 developer API key',
+          'Voiceone Flash (1x), Voiceone 2.3 (2x), Cloning (3x)',
+        ]),
+      );
+
+    this.db
+      .prepare(
+        `UPDATE plans
+         SET monthly_char_limit = 300000,
+             features_json = ?
+         WHERE id = 'pro'
+           AND monthly_char_limit = 250000
+           AND price_monthly_cents = 1900`,
+      )
+      .run(
+        JSON.stringify([
+          '300,000 tokens / month (~5.5 hrs Flash)',
+          'Up to 5,000 characters / request',
+          '60 requests / minute · 2x Priority Fast',
+          'Up to 10 developer API keys',
+          'Full Voiceone 2.3 Design, Cloning & Voiceone Flash',
+        ]),
+      );
+
+    this.db
+      .prepare(
+        `UPDATE plans
+         SET features_json = ?
+         WHERE id = 'business'
+           AND monthly_char_limit = 2000000
+           AND features_json LIKE '%dedicated throughput%'`,
+      )
+      .run(
+        JSON.stringify([
+          '2,000,000 tokens / month (~37 hrs Flash)',
+          'Up to 15,000 characters / request',
+          '300 requests / minute · 3x Ultra Turbo Queue',
+          'Up to 50 developer API keys',
+          'Commercial usage & dedicated Turbo priority',
+        ]),
+      );
   }
 }

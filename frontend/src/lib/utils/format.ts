@@ -103,40 +103,40 @@ export function estimateTokenCost(params: {
 }): TokenCostEstimate {
   const chars = Math.max(0, Math.floor(params.charCount));
   if (chars === 0) {
-    if (params.isCloning) return { tokens: 0, multiplier: 8, minTokens: 200 };
+    if (params.isCloning) return { tokens: 0, multiplier: 3, minTokens: 100 };
     if (params.isPreview && params.engine === 'kokoro') {
-      return { tokens: 0, multiplier: 2, minTokens: 60 };
+      return { tokens: 0, multiplier: 1, minTokens: 20 };
     }
     if (params.engine === 'kokoro') {
-      return { tokens: 0, multiplier: 3, minTokens: 75 };
+      return { tokens: 0, multiplier: 1, minTokens: 25 };
     }
-    return { tokens: 0, multiplier: 5, minTokens: 125 };
+    return { tokens: 0, multiplier: 2, minTokens: 50 };
   }
 
   if (params.isCloning) {
     return {
-      tokens: Math.max(200, chars * 8),
-      multiplier: 8,
-      minTokens: 200,
+      tokens: Math.max(100, chars * 3),
+      multiplier: 3,
+      minTokens: 100,
     };
   }
   if (params.isPreview && params.engine === 'kokoro' && chars <= 120) {
     return {
-      tokens: Math.max(60, chars * 2),
-      multiplier: 2,
-      minTokens: 60,
+      tokens: Math.max(20, chars),
+      multiplier: 1,
+      minTokens: 20,
     };
   }
   if (params.engine === 'kokoro') {
     return {
-      tokens: Math.max(75, chars * 3),
-      multiplier: 3,
-      minTokens: 75,
+      tokens: Math.max(25, chars),
+      multiplier: 1,
+      minTokens: 25,
     };
   }
   return {
-    tokens: Math.max(125, chars * 5),
-    multiplier: 5,
-    minTokens: 125,
+    tokens: Math.max(50, chars * 2),
+    multiplier: 2,
+    minTokens: 50,
   };
 }

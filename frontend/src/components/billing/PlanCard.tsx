@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { ArrowDownRight, ArrowUpRight, Check } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Check, Zap } from 'lucide-react';
 import type { Plan } from '@/lib/api/api.types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -38,8 +38,8 @@ export function PlanCard({
   expiresAt,
   onSelect,
 }: PlanCardProps) {
-  const kokoroMins = Math.floor(plan.monthlyCharLimit / (900 * 3));
-  const omniMins = Math.floor(plan.monthlyCharLimit / (900 * 5));
+  const kokoroMins = Math.max(1, Math.floor(plan.monthlyCharLimit / (900 * 1)));
+  const omniMins = Math.max(1, Math.floor(plan.monthlyCharLimit / (900 * 2)));
 
   return (
     <Card
@@ -61,13 +61,25 @@ export function PlanCard({
           ) : null}
         </div>
         <CardDescription>{plan.description}</CardDescription>
-        <p className="mt-2 font-display text-3xl font-semibold">
+        <p className="mt-2 font-display text-3xl font-bold tabular-nums">
           {formatUsd(plan.priceMonthlyUsd)}
           <span className="ml-1 text-xs font-normal text-muted-foreground">
             / month
           </span>
         </p>
-        <p className="text-[11px] text-muted-foreground">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <Badge
+            variant="secondary"
+            className="border border-primary/25 bg-primary/10 text-[11px] text-primary"
+          >
+            <Zap className="size-3" />
+            {plan.speedLabel}
+          </Badge>
+          <span className="text-[11px] text-muted-foreground">
+            · {plan.queuePriority}
+          </span>
+        </div>
+        <p className="mt-1 text-[11px] text-muted-foreground">
           Est. ~{formatNumber(omniMins)} min {MODEL_LABELS.omnivoice} or ~{formatNumber(kokoroMins)} min {MODEL_LABELS.kokoro} / mo
         </p>
       </CardHeader>

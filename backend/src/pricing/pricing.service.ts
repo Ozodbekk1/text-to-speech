@@ -26,23 +26,50 @@ export class PricingService {
     private readonly authService: AuthService,
   ) {}
 
+  private describeSpeedTier(planId: string) {
+    const id = planId.toLowerCase();
+    if (id === 'business') {
+      return {
+        speedTier: 'turbo' as const,
+        speedLabel: '3x Ultra Turbo',
+        queuePriority: 'Dedicated Turbo Queue',
+      };
+    }
+    if (id === 'pro') {
+      return {
+        speedTier: 'fast' as const,
+        speedLabel: '2x Priority Fast',
+        queuePriority: 'Priority Queue',
+      };
+    }
+    return {
+      speedTier: 'standard' as const,
+      speedLabel: 'Standard Speed',
+      queuePriority: 'Standard Queue',
+    };
+  }
+
   listPlans() {
     const rows = this.dbService.connection
       .prepare('SELECT * FROM plans ORDER BY price_monthly_cents ASC')
       .all() as unknown as PlanRecord[];
 
-    return rows.map((p) => ({
-      id: p.id,
-      name: p.name,
-      description: p.description,
-      priceMonthlyUsd: Number((p.price_monthly_cents / 100).toFixed(2)),
-      priceMonthlyCents: p.price_monthly_cents,
-      monthlyCharLimit: p.monthly_char_limit,
-      rpmLimit: p.rpm_limit,
-      maxCharsPerRequest: p.max_chars_per_request,
-      maxApiKeys: p.max_api_keys,
-      features: JSON.parse(p.features_json) as string[],
-    }));
+    return rows.map((p) => {
+      const speed = this.describeSpeedTier(p.id);
+      return {
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        priceMonthlyUsd: Number((p.price_monthly_cents / 100).toFixed(2)),
+        priceMonthlyCents: p.price_monthly_cents,
+        monthlyCharLimit: p.monthly_char_limit,
+        rpmLimit: p.rpm_limit,
+        maxCharsPerRequest: p.max_chars_per_request,
+        maxApiKeys: p.max_api_keys,
+        features: JSON.parse(p.features_json) as string[],
+        ...speed,
+      };
+    });
   }
 
   getUsage(userId: string) {
@@ -99,10 +126,12 @@ export class PricingService {
       user.balance_cents >= nextBillingAmountCents;
 
     const activeApiKeys = this.countActiveApiKeys(userId);
+    const speed = this.describeSpeedTier(plan.id);
 
     return {
       planId: plan.id,
       planName: plan.name,
+      ...speed,
       balanceCents: user.balance_cents,
       balanceUsd: Number((user.balance_cents / 100).toFixed(2)),
       periodStart: user.period_start,
@@ -368,16 +397,23 @@ export class PricingService {
            WHERE id = ?`,
         ).run(newBalance, targetPlan.id, nowIso, expiresIso, nowIso, userId);
       } else {
-        // Immediate switch to Free: keep current chars_used so downgrading to Free cannot reset free quota infinitely
+        // Immediate switch to Free: keep current chars_used so downgrading to Free cannot reset free quota infinitely,
+        // and align period_start to calendar month so next month's Free reset triggers cleanly.
         db.prepare(
           `UPDATE users
            SET balance_cents = ?,
                plan_id = ?,
                plan_started_at = NULL,
                plan_expires_at = NULL,
-               pending_plan_id = NULL
+               pending_plan_id = NULL,
+               period_start = ?
            WHERE id = ?`,
-        ).run(newBalance, targetPlan.id, userId);
+        ).run(
+          newBalance,
+          targetPlan.id,
+          DatabaseService.currentMonthStartIso(),
+          userId,
+        );
       }
 
       db.exec('COMMIT');
@@ -500,12 +536,14 @@ export class PricingService {
     const hasSufficientBalance = user.balance_cents >= amountDueCents;
     const apiKeysOverLimit = Math.max(0, activeApiKeys - targetPlan.max_api_keys);
 
-    // Monthly audio capacity estimate (~900 spoken chars/min)
-    const kokoroMinutesPerMonth = Math.floor(
-      targetPlan.monthly_char_limit / (900 * 3),
+    // Monthly audio capacity estimate (~900 spoken chars/min; 1x Flash, 2x Voiceone 2.3)
+    const kokoroMinutesPerMonth = Math.max(
+      1,
+      Math.floor(targetPlan.monthly_char_limit / 900),
     );
-    const omnivoiceMinutesPerMonth = Math.floor(
-      targetPlan.monthly_char_limit / (900 * 5),
+    const omnivoiceMinutesPerMonth = Math.max(
+      1,
+      Math.floor(targetPlan.monthly_char_limit / (900 * 2)),
     );
 
     return {

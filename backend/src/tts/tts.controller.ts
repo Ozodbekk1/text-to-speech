@@ -136,6 +136,15 @@ export class SynthesizeDto {
   isPreview?: boolean;
 
   @ApiPropertyOptional({
+    example: 'fast',
+    enum: ['standard', 'fast', 'turbo'],
+    description: 'Plan-tiered synthesis acceleration mode (Pro unlocks fast, Business unlocks turbo)',
+  })
+  @IsOptional()
+  @IsIn(['standard', 'fast', 'turbo'])
+  speedMode?: 'standard' | 'fast' | 'turbo';
+
+  @ApiPropertyOptional({
     example: 'studio',
     enum: ['studio', 'voice_design', 'voice_cloning', 'preview', 'api'],
   })
@@ -206,6 +215,7 @@ export class TtsController {
         refText: body.refText,
         filename: body.filename,
         isPreview: body.isPreview,
+        speedMode: body.speedMode,
         source: body.source,
       },
     );
@@ -238,9 +248,19 @@ export class TtsController {
   }
 
   @Get('tts/audio/:filename')
-  @ApiOperation({ summary: 'Stream or download a generated WAV file' })
-  getAudio(@Param('filename') filename: string, @Res() res: Response) {
-    const filePath = this.ttsService.getAudioFilePath(filename);
+  @UseGuards(FlexibleAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Stream or download an owned generated WAV file' })
+  getAudio(
+    @Req() req: RequestWithAuth,
+    @Param('filename') filename: string,
+    @Res() res: Response,
+  ) {
+    const filePath = this.ttsService.getAudioFilePathForUser(
+      filename,
+      req.auth!.user.id,
+      req.auth!.user.role,
+    );
     res.setHeader('Content-Type', 'audio/wav');
     return res.sendFile(filePath);
   }

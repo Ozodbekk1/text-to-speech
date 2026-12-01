@@ -28,32 +28,46 @@ export class ApiKeysService {
     const db = this.dbService.connection;
     const { plan } = this.authService.getUserWithPlan(userId);
 
-    const activeCount = db
-      .prepare(
-        'SELECT COUNT(*) as cnt FROM api_keys WHERE user_id = ? AND revoked_at IS NULL',
-      )
-      .get(userId) as { cnt: number };
-
-    if (activeCount.cnt >= plan.max_api_keys) {
-      throw new ForbiddenException(
-        `API key limit reached (${plan.max_api_keys} active keys on ${plan.name} plan). Upgrade your plan or revoke an unused key.`,
-      );
-    }
-
     const rawKey = `tts_live_${randomBytes(24).toString('base64url')}`;
     const keyHash = createHash('sha256').update(rawKey).digest('hex');
     const keyPrefix = rawKey.slice(0, 15);
     const id = randomUUID();
     const createdAt = new Date().toISOString();
+    const trimmedName = name.trim();
 
-    db.prepare(
-      `INSERT INTO api_keys (id, user_id, name, key_prefix, key_hash, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(id, userId, name.trim(), keyPrefix, keyHash, createdAt);
+    // Atomic check + insert to prevent concurrent requests bypassing max_api_keys
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const activeCount = db
+        .prepare(
+          'SELECT COUNT(*) as cnt FROM api_keys WHERE user_id = ? AND revoked_at IS NULL',
+        )
+        .get(userId) as { cnt: number };
+
+      if (activeCount.cnt >= plan.max_api_keys) {
+        throw new ForbiddenException(
+          `API key limit reached (${plan.max_api_keys} active keys on ${plan.name} plan). Upgrade your plan or revoke an unused key.`,
+        );
+      }
+
+      db.prepare(
+        `INSERT INTO api_keys (id, user_id, name, key_prefix, key_hash, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).run(id, userId, trimmedName, keyPrefix, keyHash, createdAt);
+
+      db.exec('COMMIT');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // already rolled back
+      }
+      throw err;
+    }
 
     return {
       id,
-      name: name.trim(),
+      name: trimmedName,
       keyPrefix,
       apiKey: rawKey,
       createdAt,

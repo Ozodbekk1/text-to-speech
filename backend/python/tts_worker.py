@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import traceback
 
 import soundfile as sf
@@ -104,7 +105,13 @@ def load_kokoro(base_dir: str):
     log(f"Loading Kokoro ONNX from {model_path}...")
     kokoro = Kokoro(model_path, voices_path)
     voices = sorted(list(kokoro.get_voices()))
-    log(f"Kokoro ONNX ready ({len(voices)} voices).")
+    # Warm up ONNX runtime graph once at boot so first user request is instant
+    try:
+        if "af_heart" in voices:
+            kokoro.create("Ready.", voice="af_heart", speed=1.0, lang="en-us")
+    except Exception:
+        pass
+    log(f"Kokoro ONNX ready & warmed up ({len(voices)} voices).")
     return kokoro, voices
 
 
@@ -197,6 +204,8 @@ def main() -> None:
 
             os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
 
+            t_start = time.perf_counter()
+            speed_mode = (req.get("speedMode") or "standard").strip().lower()
             raw_lang = (req.get("language") or "auto").strip().lower()
             if engine == "kokoro" and raw_lang != "auto" and raw_lang not in KOKORO_SUPPORTED_LANGS:
                 log(f"Language '{raw_lang}' is not supported by Kokoro; routing to OmniVoice.")
@@ -255,7 +264,12 @@ def main() -> None:
                         num_step=int(req["numStep"])
                     )
                 elif device == "cpu":
-                    cpu_steps = int(os.environ.get("OMNIVOICE_CPU_STEPS", "16"))
+                    if speed_mode == "turbo":
+                        cpu_steps = 8
+                    elif speed_mode == "fast":
+                        cpu_steps = 12
+                    else:
+                        cpu_steps = int(os.environ.get("OMNIVOICE_CPU_STEPS", "16"))
                     gen_kwargs["generation_config"] = OmniVoiceGenerationConfig(
                         num_step=cpu_steps
                     )
@@ -269,6 +283,7 @@ def main() -> None:
                 sf.write(output_path, audio_array, 24000)
                 sr = 24000
 
+            generation_ms = max(1, int((time.perf_counter() - t_start) * 1000))
             print(
                 json.dumps(
                     {
@@ -276,6 +291,7 @@ def main() -> None:
                         "ok": True,
                         "outputPath": output_path,
                         "sampleRate": sr,
+                        "generationMs": generation_ms,
                     }
                 ),
                 flush=True,

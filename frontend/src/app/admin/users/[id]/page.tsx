@@ -47,7 +47,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatDateTime, formatNumber, formatUsd } from '@/lib/utils/format';
+import {
+  formatDateTime,
+  formatNumber,
+  formatUsd,
+  maskModelLabels,
+} from '@/lib/utils/format';
 
 export default function AdminUserDetailPage() {
   const params = useParams<{ id: string }>();
@@ -257,7 +262,9 @@ export default function AdminUserDetailPage() {
                 title={g.textPreview}
                 meta={
                   <>
-                    <Badge variant="secondary">{g.voice}</Badge>
+                    <Badge variant="secondary">
+                      {maskModelLabels(g.voice)}
+                    </Badge>
                     <span className="font-mono uppercase">{g.language}</span>
                     <span>·</span>
                     <span>{g.charCount} chars</span>

@@ -94,7 +94,7 @@ function RegisterFormContent() {
         </p>
         <CardTitle className="font-display text-2xl">Create your account</CardTitle>
         <CardDescription>
-          Start free with 2,500 monthly tokens and instant access to Speech Studio.
+          Start free with 10,000 monthly tokens and instant access to Speech Studio.
         </CardDescription>
       </CardHeader>
 

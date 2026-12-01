@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -24,6 +25,8 @@ export type GenerationSource =
   | 'preview'
   | 'api';
 
+export type SpeedMode = 'standard' | 'fast' | 'turbo';
+
 export interface SynthesizeOptions {
   engine?: 'omnivoice' | 'kokoro';
   language?: string;
@@ -39,6 +42,9 @@ export interface SynthesizeOptions {
   refText?: string;
   filename?: string;
   isPreview?: boolean;
+  speedMode?: SpeedMode;
+  priority?: number;
+  numStep?: number;
   source?: GenerationSource;
 }
 
@@ -54,10 +60,30 @@ export interface SynthesizeResult {
   costMultiplier: number;
   source: GenerationSource;
   remainingChars: number;
+  generationMs: number;
+  speedMode: SpeedMode;
+  speedLabel: string;
 }
 
 interface PendingRequest {
-  resolve: (value: { outputPath: string; sampleRate: number }) => void;
+  resolve: (value: {
+    outputPath: string;
+    sampleRate: number;
+    generationMs: number;
+  }) => void;
+  reject: (reason?: unknown) => void;
+}
+
+interface QueuedSynthesisJob {
+  id: string;
+  priority: number;
+  enqueuedAt: number;
+  payloadJson: string;
+  resolve: (value: {
+    outputPath: string;
+    sampleRate: number;
+    generationMs: number;
+  }) => void;
   reject: (reason?: unknown) => void;
 }
 
@@ -76,6 +102,8 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
   private availableEngines: string[] = [];
   private availableVoices: string[] = [];
   private readonly pending = new Map<string, PendingRequest>();
+  private readonly jobQueue: QueuedSynthesisJob[] = [];
+  private activeJobId: string | null = null;
 
   constructor(private readonly dbService: DatabaseService) {
     const cwd = process.cwd();
@@ -155,9 +183,9 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
   getLanguages() {
     return [
       { code: 'auto', name: 'Auto (Detect Language)', sampleText: '' },
-      { code: 'en-us', name: 'English (US)', sampleText: 'Hello! Welcome to VorexForge neural speech studio.' },
+      { code: 'en-us', name: 'English (US)', sampleText: 'Hello! Welcome to Voiceone neural speech studio.' },
       { code: 'en-gb', name: 'English (UK)', sampleText: 'Good afternoon! This is a British English voice test.' },
-      { code: 'uz', name: 'Uzbek', sampleText: "Salom! VorexForge neyron ovoz studiyasiga xush kelibsiz." },
+      { code: 'uz', name: 'Uzbek', sampleText: "Salom! Voiceone neyron ovoz studiyasiga xush kelibsiz." },
       { code: 'ru', name: 'Russian', sampleText: 'Привет! Добро пожаловать в студию нейросетевого синтеза речи.' },
       { code: 'tr', name: 'Turkish', sampleText: 'Merhaba! Yapay zeka ses stüdyosuna hoş geldiniz.' },
       { code: 'es', name: 'Spanish', sampleText: '¡Hola! Bienvenido a nuestro estudio de voz neuronal.' },
@@ -180,6 +208,27 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundException(`Audio file "${safeName}" not found`);
     }
     return fullPath;
+  }
+
+  getAudioFilePathForUser(
+    filename: string,
+    userId: string,
+    role: 'user' | 'admin',
+  ): string {
+    const safeName = path.basename(filename);
+    if (role !== 'admin') {
+      const ownerRow = this.dbService.connection
+        .prepare('SELECT user_id FROM tts_generations WHERE filename = ? LIMIT 1')
+        .get(safeName) as { user_id: string } | undefined;
+
+      if (!ownerRow) {
+        throw new NotFoundException(`Audio file "${safeName}" not found`);
+      }
+      if (ownerRow.user_id !== userId) {
+        throw new ForbiddenException('You do not have permission to access this audio file.');
+      }
+    }
+    return this.getAudioFilePath(safeName);
   }
 
   getHistory(userId: string, limit = 50) {
@@ -255,8 +304,8 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
   ): { tokens: number; multiplier: number } {
     if (options.refAudioBase64 && options.refAudioBase64.trim()) {
       return {
-        tokens: Math.max(200, charCount * 8),
-        multiplier: 8,
+        tokens: Math.max(100, charCount * 3),
+        multiplier: 3,
       };
     }
     if (
@@ -265,19 +314,19 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
       charCount <= 120
     ) {
       return {
-        tokens: Math.max(60, charCount * 2),
-        multiplier: 2,
+        tokens: Math.max(20, charCount),
+        multiplier: 1,
       };
     }
     if (engine === 'kokoro') {
       return {
-        tokens: Math.max(75, charCount * 3),
-        multiplier: 3,
+        tokens: Math.max(25, charCount),
+        multiplier: 1,
       };
     }
     return {
-      tokens: Math.max(125, charCount * 5),
-      multiplier: 5,
+      tokens: Math.max(50, charCount * 2),
+      multiplier: 2,
     };
   }
 
@@ -341,6 +390,10 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
           ? this.voiceLanguageCode((options.voice ?? 'af_heart').slice(0, 2))
           : 'auto';
     const speed = options.speed ?? 1.0;
+    const speedProfile = this.resolvePlanSpeedProfile(
+      auth.plan.id,
+      options.speedMode,
+    );
 
     const synth = await this.runWorkerSynthesis(trimmed, {
       engine,
@@ -356,6 +409,9 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
       refAudioBase64: options.refAudioBase64,
       refText: options.refText,
       filename: options.filename,
+      speedMode: speedProfile.mode,
+      priority: speedProfile.priority,
+      numStep: speedProfile.numStep,
     });
 
     const generationId = randomUUID();
@@ -437,7 +493,72 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
       costMultiplier,
       source,
       remainingChars,
+      speedMode: speedProfile.mode,
+      speedLabel: speedProfile.label,
     };
+  }
+
+  private resolvePlanSpeedProfile(
+    planId: string,
+    requested?: SpeedMode,
+  ): { mode: SpeedMode; priority: number; numStep: number; label: string } {
+    const normalizedPlan = planId.toLowerCase();
+    const maxTier: SpeedMode =
+      normalizedPlan === 'business'
+        ? 'turbo'
+        : normalizedPlan === 'pro'
+          ? 'fast'
+          : 'standard';
+
+    const rank: Record<SpeedMode, number> = {
+      standard: 0,
+      fast: 1,
+      turbo: 2,
+    };
+    const desired = requested ?? maxTier;
+    const mode: SpeedMode =
+      rank[desired] <= rank[maxTier] ? desired : maxTier;
+
+    if (mode === 'turbo') {
+      return {
+        mode: 'turbo',
+        priority: 0,
+        numStep: 8,
+        label: '3x Ultra Turbo',
+      };
+    }
+    if (mode === 'fast') {
+      return {
+        mode: 'fast',
+        priority: 1,
+        numStep: 12,
+        label: '2x Priority Fast',
+      };
+    }
+    return {
+      mode: 'standard',
+      priority: 2,
+      numStep: 16,
+      label: 'Standard Speed',
+    };
+  }
+
+  private dispatchNextJob() {
+    if (this.activeJobId || this.jobQueue.length === 0) return;
+    if (!this.worker || this.worker.killed) return;
+
+    this.jobQueue.sort((a, b) =>
+      a.priority !== b.priority
+        ? a.priority - b.priority
+        : a.enqueuedAt - b.enqueuedAt,
+    );
+    const next = this.jobQueue.shift()!;
+    this.activeJobId = next.id;
+    this.pending.set(next.id, {
+      resolve: next.resolve,
+      reject: next.reject,
+    });
+    this.worker.stdin.write(`${next.payloadJson}\n`);
   }
 
   protected async runWorkerSynthesis(
@@ -448,6 +569,7 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
     filePath: string;
     sampleRate: number;
     audioUrl: string;
+    generationMs: number;
   }> {
     await this.ensureWorkerStarted();
 
@@ -460,36 +582,49 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
     const filename = this.buildSafeFilename(options.filename);
     const outputPath = path.join(this.audioDir, filename);
     const id = randomUUID();
+    const startedAt = Date.now();
 
-    const result = await new Promise<{ outputPath: string; sampleRate: number }>(
-      (resolve, reject) => {
-        this.pending.set(id, { resolve, reject });
-        const payload = JSON.stringify({
-          id,
-          text,
-          outputPath,
-          engine: options.engine ?? 'omnivoice',
-          language: options.language,
-          voice: options.voice,
-          speed: options.speed,
-          gender: options.gender,
-          age: options.age,
-          pitch: options.pitch,
-          style: options.style,
-          accent: options.accent,
-          instruct: options.instruct,
-          refAudioBase64: options.refAudioBase64,
-          refText: options.refText,
-        });
-        this.worker!.stdin.write(`${payload}\n`);
-      },
-    );
+    const result = await new Promise<{
+      outputPath: string;
+      sampleRate: number;
+      generationMs: number;
+    }>((resolve, reject) => {
+      const payloadJson = JSON.stringify({
+        id,
+        text,
+        outputPath,
+        engine: options.engine ?? 'omnivoice',
+        language: options.language,
+        voice: options.voice,
+        speed: options.speed,
+        speedMode: options.speedMode ?? 'standard',
+        numStep: options.numStep,
+        gender: options.gender,
+        age: options.age,
+        pitch: options.pitch,
+        style: options.style,
+        accent: options.accent,
+        instruct: options.instruct,
+        refAudioBase64: options.refAudioBase64,
+        refText: options.refText,
+      });
+      this.jobQueue.push({
+        id,
+        priority: options.priority ?? 2,
+        enqueuedAt: startedAt,
+        payloadJson,
+        resolve,
+        reject,
+      });
+      this.dispatchNextJob();
+    });
 
     return {
       filename,
       filePath: result.outputPath,
       sampleRate: result.sampleRate,
       audioUrl: `/tts/audio/${encodeURIComponent(filename)}`,
+      generationMs: result.generationMs || Math.max(1, Date.now() - startedAt),
     };
   }
 
@@ -596,16 +731,21 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
         if (msg.id && this.pending.has(msg.id)) {
           const entry = this.pending.get(msg.id)!;
           this.pending.delete(msg.id);
+          if (this.activeJobId === msg.id) {
+            this.activeJobId = null;
+          }
           if (msg.ok) {
             entry.resolve({
               outputPath: msg.outputPath,
               sampleRate: msg.sampleRate ?? 24000,
+              generationMs: Number(msg.generationMs ?? 0),
             });
           } else {
             entry.reject(
               new InternalServerErrorException(msg.error ?? 'TTS failed'),
             );
           }
+          this.dispatchNextJob();
         }
       });
 
@@ -635,6 +775,10 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
           entry.reject(err);
         }
         this.pending.clear();
+        this.activeJobId = null;
+        while (this.jobQueue.length > 0) {
+          this.jobQueue.shift()!.reject(err);
+        }
       });
     });
 

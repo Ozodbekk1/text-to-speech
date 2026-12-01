@@ -95,7 +95,7 @@ export default function DashboardPage() {
           <StatMetricCard
             label="Current Plan"
             value={usage.planName}
-            hint={`Up to ${formatNumber(usage.maxCharsPerRequest)} chars / req`}
+            hint={`${usage.speedLabel ?? 'Standard Speed'} · ${formatNumber(usage.maxCharsPerRequest)} chars/req`}
             icon={Activity}
             accent
           />

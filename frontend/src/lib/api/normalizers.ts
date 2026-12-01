@@ -51,8 +51,28 @@ export function normalizePlan(raw: Record<string, unknown>): Plan {
     }
   }
 
+  const id = String(raw.id ?? 'free') as PlanId;
+  const fallbackSpeed =
+    id === 'business'
+      ? {
+          speedTier: 'turbo' as const,
+          speedLabel: '3x Ultra Turbo',
+          queuePriority: 'Dedicated Turbo Queue',
+        }
+      : id === 'pro'
+        ? {
+            speedTier: 'fast' as const,
+            speedLabel: '2x Priority Fast',
+            queuePriority: 'Priority Queue',
+          }
+        : {
+            speedTier: 'standard' as const,
+            speedLabel: 'Standard Speed',
+            queuePriority: 'Standard Queue',
+          };
+
   return {
-    id: String(raw.id ?? 'free') as PlanId,
+    id,
     name: String(raw.name ?? ''),
     description: String(raw.description ?? ''),
     priceMonthlyCents,
@@ -68,6 +88,10 @@ export function normalizePlan(raw: Record<string, unknown>): Plan {
     ),
     maxApiKeys: Number(raw.maxApiKeys ?? raw.max_api_keys ?? 0),
     features,
+    speedTier:
+      (raw.speedTier as Plan['speedTier']) ?? fallbackSpeed.speedTier,
+    speedLabel: String(raw.speedLabel ?? fallbackSpeed.speedLabel),
+    queuePriority: String(raw.queuePriority ?? fallbackSpeed.queuePriority),
   };
 }
 

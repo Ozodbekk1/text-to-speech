@@ -47,10 +47,10 @@ export default function AdminTransactionsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+        <p className="text-xs font-semibold uppercase tracking-widest text-primary">
           Finance Ledger
         </p>
-        <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight">
+        <h1 className="mt-1 font-display text-3xl font-bold tracking-tight">
           Platform Transactions
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">

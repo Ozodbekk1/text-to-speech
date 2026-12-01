@@ -363,15 +363,15 @@ export class AdminService {
         const expiresIso = DatabaseService.addOneMonthIso(nowIso);
         db.prepare(
           `UPDATE users
-           SET plan_id = ?, plan_started_at = ?, plan_expires_at = ?, pending_plan_id = NULL
+           SET plan_id = ?, plan_started_at = ?, plan_expires_at = ?, pending_plan_id = NULL, period_start = ?
            WHERE id = ?`,
-        ).run(dto.planId, nowIso, expiresIso, userId);
+        ).run(dto.planId, nowIso, expiresIso, nowIso, userId);
       } else {
         db.prepare(
           `UPDATE users
-           SET plan_id = ?, plan_started_at = NULL, plan_expires_at = NULL, pending_plan_id = NULL
+           SET plan_id = ?, plan_started_at = NULL, plan_expires_at = NULL, pending_plan_id = NULL, period_start = ?
            WHERE id = ?`,
-        ).run(dto.planId, userId);
+        ).run(dto.planId, DatabaseService.currentMonthStartIso(), userId);
       }
     }
 
@@ -481,18 +481,40 @@ export class AdminService {
       .prepare('SELECT * FROM plans ORDER BY price_monthly_cents ASC')
       .all() as unknown as PlanRecord[];
 
-    return rows.map((p) => ({
-      id: p.id,
-      name: p.name,
-      description: p.description,
-      priceMonthlyCents: p.price_monthly_cents,
-      priceMonthlyUsd: Number((p.price_monthly_cents / 100).toFixed(2)),
-      monthlyCharLimit: p.monthly_char_limit,
-      rpmLimit: p.rpm_limit,
-      maxCharsPerRequest: p.max_chars_per_request,
-      maxApiKeys: p.max_api_keys,
-      features: JSON.parse(p.features_json) as string[],
-    }));
+    return rows.map((p) => {
+      const id = p.id.toLowerCase();
+      const speed =
+        id === 'business'
+          ? {
+              speedTier: 'turbo' as const,
+              speedLabel: '3x Ultra Turbo',
+              queuePriority: 'Dedicated Turbo Queue',
+            }
+          : id === 'pro'
+            ? {
+                speedTier: 'fast' as const,
+                speedLabel: '2x Priority Fast',
+                queuePriority: 'Priority Queue',
+              }
+            : {
+                speedTier: 'standard' as const,
+                speedLabel: 'Standard Speed',
+                queuePriority: 'Standard Queue',
+              };
+      return {
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        priceMonthlyCents: p.price_monthly_cents,
+        priceMonthlyUsd: Number((p.price_monthly_cents / 100).toFixed(2)),
+        monthlyCharLimit: p.monthly_char_limit,
+        rpmLimit: p.rpm_limit,
+        maxCharsPerRequest: p.max_chars_per_request,
+        maxApiKeys: p.max_api_keys,
+        features: JSON.parse(p.features_json) as string[],
+        ...speed,
+      };
+    });
   }
 
   updatePlan(planId: string, dto: UpdatePlanAdminDto) {
@@ -503,6 +525,14 @@ export class AdminService {
 
     if (!plan) {
       throw new NotFoundException(`Plan "${planId}" not found.`);
+    }
+
+    const nextMonthlyLimit = dto.monthlyCharLimit ?? plan.monthly_char_limit;
+    const nextMaxChars = dto.maxCharsPerRequest ?? plan.max_chars_per_request;
+    if (nextMaxChars > nextMonthlyLimit) {
+      throw new BadRequestException(
+        `Per-request limit (${nextMaxChars}) cannot exceed monthly token limit (${nextMonthlyLimit}).`,
+      );
     }
 
     db.prepare(
@@ -604,14 +634,32 @@ export class AdminService {
   }
 
   private resolveCents(dto: TopUpDto): number {
+    const MAX_CENTS = 1_000_000; // $10,000.00 max per transaction
+    let cents: number;
     if (dto.amountCents !== undefined) {
-      return dto.amountCents;
+      if (!Number.isInteger(dto.amountCents)) {
+        throw new BadRequestException('"amountCents" must be an integer.');
+      }
+      cents = dto.amountCents;
+    } else if (dto.amountUsd !== undefined) {
+      if (!Number.isFinite(dto.amountUsd)) {
+        throw new BadRequestException('"amountUsd" must be a finite number.');
+      }
+      cents = Math.round(dto.amountUsd * 100);
+    } else {
+      throw new BadRequestException(
+        'Provide either "amountUsd" or "amountCents".',
+      );
     }
-    if (dto.amountUsd !== undefined) {
-      return Math.round(dto.amountUsd * 100);
+
+    if (cents < 1) {
+      throw new BadRequestException('Amount must be at least $0.01.');
     }
-    throw new BadRequestException(
-      'Provide either "amountUsd" or "amountCents".',
-    );
+    if (cents > MAX_CENTS) {
+      throw new BadRequestException(
+        'Maximum wallet transaction amount is $10,000.00.',
+      );
+    }
+    return cents;
   }
 }

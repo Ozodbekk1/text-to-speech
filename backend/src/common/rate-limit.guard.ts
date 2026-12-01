@@ -23,6 +23,13 @@ export class PlanRateLimitGuard implements CanActivate {
 
     const now = Date.now();
     const cutoff = now - this.windowMs;
+    if (this.windows.size > 1000) {
+      for (const [k, ts] of this.windows) {
+        const active = ts.filter((t) => t > cutoff);
+        if (active.length === 0) this.windows.delete(k);
+        else this.windows.set(k, active);
+      }
+    }
     const timestamps = (this.windows.get(key) ?? []).filter((t) => t > cutoff);
 
     const remainingBefore = Math.max(0, limit - timestamps.length);

@@ -7,27 +7,42 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
 } from 'class-validator';
 
+export const MAX_TOPUP_USD = 10_000;
+export const MAX_TOPUP_CENTS = MAX_TOPUP_USD * 100;
+
 export class TopUpDto {
   @ApiPropertyOptional({
     example: 25,
-    description: 'Amount in USD (e.g. 25 = $25.00). Provide either amountUsd or amountCents.',
+    minimum: 0.01,
+    maximum: MAX_TOPUP_USD,
+    description:
+      'Amount in USD (e.g. 25 = $25.00, max $10,000.00). Provide either amountUsd or amountCents.',
   })
   @IsOptional()
   @IsNumber()
   @Min(0.01)
+  @Max(MAX_TOPUP_USD, {
+    message: 'Maximum top-up amount is $10,000.00 per transaction.',
+  })
   amountUsd?: number;
 
   @ApiPropertyOptional({
     example: 2500,
-    description: 'Amount in cents (e.g. 2500 = $25.00).',
+    minimum: 1,
+    maximum: MAX_TOPUP_CENTS,
+    description: 'Amount in cents (e.g. 2500 = $25.00, max 1,000,000 cents / $10,000.00).',
   })
   @IsOptional()
   @IsInt()
   @Min(1)
+  @Max(MAX_TOPUP_CENTS, {
+    message: 'Maximum top-up amount is $10,000.00 (1,000,000 cents) per transaction.',
+  })
   amountCents?: number;
 
   @ApiPropertyOptional({ example: 'Manual bank transfer top-up' })

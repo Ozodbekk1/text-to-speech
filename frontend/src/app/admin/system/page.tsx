@@ -29,10 +29,10 @@ export default function AdminSystemPage() {
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+          <p className="text-xs font-semibold uppercase tracking-widest text-primary">
             Worker Health
           </p>
-          <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight">
+          <h1 className="mt-1 font-display text-3xl font-bold tracking-tight">
             System Status
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">

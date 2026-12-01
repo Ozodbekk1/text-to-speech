@@ -1,10 +1,12 @@
 'use client';
 
 import * as React from 'react';
-import { Loader2, Sparkles } from 'lucide-react';
+import Link from 'next/link';
+import { AlertTriangle, Loader2, Sparkles } from 'lucide-react';
 import type { Language, SynthesizeResponse } from '@/lib/api/api.types';
 import { ErrorBanner } from '@/components/common/FeedbackBlocks';
 import { WaveformPlayer } from '@/components/audio/WaveformPlayer';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -67,7 +69,7 @@ export function VoiceDesignScriptCard({
         <CardHeader>
           <CardTitle>Script &amp; Synthesis</CardTitle>
           <CardDescription>
-            Enter the script to audition with your designed voice (5x tokens / char).
+            Enter the script to audition with your designed voice (2x tokens / char, min 50 tokens).
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -110,6 +112,22 @@ export function VoiceDesignScriptCard({
               </span>
             </div>
           </div>
+
+          {(isOverRequestLimit || isOverMonthlyQuota) && (
+            <Alert variant="destructive">
+              <AlertTriangle className="size-4" />
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span>
+                  {isOverRequestLimit
+                    ? `Script (${formatNumber(text.length)} chars) exceeds your ${formatNumber(maxChars)} chars/request limit.`
+                    : `Requires ${formatNumber(costTokens)} tokens, but only ${formatNumber(remainingTokens)} tokens remain.`}
+                </span>
+                <Button variant="outline" size="xs" render={<Link href="/billing" />}>
+                  Upgrade Plan
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
 
           {error && <ErrorBanner title="Synthesis failed" message={error} />}
 

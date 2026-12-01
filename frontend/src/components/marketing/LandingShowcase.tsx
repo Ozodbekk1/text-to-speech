@@ -13,6 +13,7 @@ import {
   Sparkles,
   Terminal,
   Video,
+  Zap,
 } from 'lucide-react';
 import type { Plan } from '@/lib/api/api.types';
 import { Badge } from '@/components/ui/badge';
@@ -174,12 +175,24 @@ export function LandingShowcase({ plans }: { plans: Plan[] }) {
                       )}
                     </div>
                     <CardDescription>{plan.description}</CardDescription>
-                    <p className="mt-2 font-display text-3xl font-bold">
+                    <p className="mt-2 font-display text-3xl font-bold tabular-nums">
                       {formatUsd(plan.priceMonthlyUsd)}
                       <span className="ml-1 text-xs font-normal text-muted-foreground">
                         / month
                       </span>
                     </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <Badge
+                        variant="secondary"
+                        className="border border-primary/25 bg-primary/10 text-[11px] text-primary"
+                      >
+                        <Zap className="size-3" />
+                        {plan.speedLabel}
+                      </Badge>
+                      <span className="text-[11px] text-muted-foreground">
+                        · {plan.queuePriority}
+                      </span>
+                    </div>
                   </CardHeader>
                   <CardContent className="flex-1 space-y-2 text-xs text-muted-foreground">
                     <p className="font-medium text-foreground">

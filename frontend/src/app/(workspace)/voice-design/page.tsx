@@ -16,10 +16,10 @@ export default function VoiceDesignPage() {
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+          <p className="text-xs font-semibold uppercase tracking-widest text-primary">
             Custom Voices
           </p>
-          <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight">
+          <h1 className="mt-1 font-display text-3xl font-bold tracking-tight">
             Voice Design
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -34,10 +34,10 @@ export default function VoiceDesignPage() {
         </Badge>
       </div>
 
-      <Alert>
-        <Info className="size-4" />
+      <Alert className="border-primary/20 bg-primary/5">
+        <Info className="size-4 text-primary" />
         <AlertDescription>
-          Voice Design uses the <strong>{MODEL_LABELS.omnivoice}</strong> engine (5 tokens per character, min 125 tokens) to synthesize custom vocal identities without reference audio.
+          Voice Design uses the <strong>{MODEL_LABELS.omnivoice}</strong> engine (2 tokens per character, min 50 tokens) to synthesize custom vocal identities without reference audio.
         </AlertDescription>
       </Alert>
 

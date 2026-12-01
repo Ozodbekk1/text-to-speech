@@ -49,17 +49,22 @@ export default function HistoryPage() {
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+          <p className="text-xs font-semibold uppercase tracking-widest text-primary">
             Your Clips
           </p>
-          <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight">
+          <h1 className="mt-1 font-display text-3xl font-bold tracking-tight">
             Audio History
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Replay any generated voice clip in the bottom player, download WAV, or remove old clips.
           </p>
         </div>
-        <Button render={<Link href="/studio" />}>New Generation</Button>
+        <Button
+          className="voiceone-gradient-cta border-0 font-semibold"
+          render={<Link href="/studio" />}
+        >
+          New Generation
+        </Button>
       </div>
 
       {items.length > 0 && (

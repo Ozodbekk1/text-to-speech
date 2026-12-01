@@ -1,10 +1,12 @@
 'use client';
 
 import * as React from 'react';
-import { Loader2, ShieldCheck, Sparkles } from 'lucide-react';
+import Link from 'next/link';
+import { AlertTriangle, Loader2, ShieldCheck, Sparkles } from 'lucide-react';
 import type { Language, SynthesizeResponse } from '@/lib/api/api.types';
 import { ErrorBanner } from '@/components/common/FeedbackBlocks';
 import { WaveformPlayer } from '@/components/audio/WaveformPlayer';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -72,7 +74,7 @@ export function CloneScriptCard({
         <CardHeader>
           <CardTitle>2. Target Speech</CardTitle>
           <CardDescription>
-            Enter the script to generate in the cloned voice (8x tokens / char, min 200 tokens).
+            Enter the script to generate in the cloned voice (3x tokens / char, min 100 tokens).
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -131,6 +133,22 @@ export function CloneScriptCard({
               I confirm this is my own voice or I have explicit permission from the speaker to clone it.
             </Label>
           </div>
+
+          {(isOverRequestLimit || isOverMonthlyQuota) && (
+            <Alert variant="destructive">
+              <AlertTriangle className="size-4" />
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span>
+                  {isOverRequestLimit
+                    ? `Target script (${formatNumber(targetText.length)} chars) exceeds your ${formatNumber(maxChars)} chars/request limit.`
+                    : `Cloning requires ${formatNumber(costTokens)} tokens, but only ${formatNumber(remainingTokens)} tokens remain.`}
+                </span>
+                <Button variant="outline" size="xs" render={<Link href="/billing" />}>
+                  Upgrade Plan
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
 
           {error && <ErrorBanner title="Cloning failed" message={error} />}
 

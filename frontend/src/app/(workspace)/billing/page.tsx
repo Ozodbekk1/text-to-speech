@@ -14,6 +14,7 @@ import { MonthlyPlanEstimator } from '@/components/billing/MonthlyPlanEstimator'
 import { PlanCard } from '@/components/billing/PlanCard';
 import { PlanSwitchDialog } from '@/components/billing/PlanSwitchDialog';
 import { ScheduledDowngradeBanner } from '@/components/billing/ScheduledDowngradeBanner';
+import { SpeedTierComparison } from '@/components/billing/SpeedTierComparison';
 import { TransactionsTable } from '@/components/billing/TransactionsTable';
 import {
   ErrorBanner,
@@ -50,14 +51,14 @@ export default function BillingPage() {
   return (
     <div className="space-y-8">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+        <p className="text-xs font-semibold uppercase tracking-widest text-primary">
           Plan &amp; Wallet
         </p>
-        <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight">
+        <h1 className="mt-1 font-display text-3xl font-bold tracking-tight">
           Billing &amp; Wallet
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Track your monthly billing cycle, forecast token usage, upgrade immediately with proration, or schedule downgrades to smaller plans.
+          Track your monthly billing cycle, unlock faster synthesis tiers, upgrade immediately with proration, or schedule downgrades to smaller plans.
         </p>
       </div>
 
@@ -124,7 +125,9 @@ export default function BillingPage() {
 
       {usage && <BillingCycleForecast usage={usage} />}
 
-      <Alert>
+      <SpeedTierComparison activePlanId={usage?.planId} />
+
+      <Alert className="border-primary/20 bg-primary/5">
         <Info className="size-4" />
         <AlertDescription>
           <strong>How plan changes work:</strong> Upgrading to a higher plan applies immediately with prorated credit for unused days on your current paid plan. Downgrading from a higher plan to a smaller plan can be scheduled for the end of your current month ($0 today) or applied immediately with a prorated wallet refund.

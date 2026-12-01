@@ -16,7 +16,10 @@ function StudioContent() {
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight">
+          <p className="text-xs font-semibold uppercase tracking-widest text-primary">
+            Neural Synthesis
+          </p>
+          <h1 className="mt-1 font-display text-3xl font-bold tracking-tight">
             Speech Studio
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -59,6 +62,7 @@ function StudioContent() {
             isOverMonthlyQuota={studio.isOverMonthlyQuota}
             isEngineAvailable={studio.isEngineAvailable}
             isBusy={studio.isBusy}
+            elapsedMs={studio.elapsedMs}
             stage={studio.stage}
             error={studio.error}
             result={studio.result}
@@ -83,6 +87,9 @@ function StudioContent() {
             onVoiceFilterChange={studio.setVoiceFilter}
             speed={studio.speed}
             onSpeedChange={studio.setSpeed}
+            speedMode={studio.speedMode}
+            onSpeedModeChange={studio.setSpeedMode}
+            maxAllowedSpeedMode={studio.maxAllowedSpeedMode}
             gender={studio.gender}
             onGenderChange={studio.setGender}
             age={studio.age}
