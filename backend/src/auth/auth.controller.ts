@@ -1,6 +1,14 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { LoginDto, RegisterDto } from './auth.dto';
+import { GoogleCallbackDto, LoginDto, RegisterDto } from './auth.dto';
 import { JwtAuthGuard, type RequestWithAuth } from './auth.guard';
 import { AuthService } from './auth.service';
 
@@ -19,6 +27,36 @@ export class AuthController {
   @ApiOperation({ summary: 'Login and receive a JWT access token' })
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
+  }
+
+  @Get('google/status')
+  @ApiOperation({ summary: 'Check whether Google OAuth login is configured' })
+  googleStatus() {
+    return this.authService.getGoogleOAuthStatus();
+  }
+
+  @Get('google/url')
+  @ApiOperation({
+    summary: 'Generate a Google OAuth 2.0 authorization URL with PKCE',
+  })
+  googleUrl(
+    @Query('state') state: string,
+    @Query('codeChallenge') codeChallenge: string,
+    @Query('redirectUri') redirectUri: string,
+  ) {
+    return this.authService.buildGoogleAuthUrl({
+      state,
+      codeChallenge,
+      redirectUri,
+    });
+  }
+
+  @Post('google/callback')
+  @ApiOperation({
+    summary: 'Exchange Google OAuth authorization code for a JWT session',
+  })
+  googleCallback(@Body() dto: GoogleCallbackDto) {
+    return this.authService.authenticateWithGoogle(dto);
   }
 
   @Get('me')

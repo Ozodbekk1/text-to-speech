@@ -154,6 +154,11 @@ def decode_ref_audio_to_temp(raw_b64: str) -> str:
 
 
 def main() -> None:
+    cpu_threads = max(1, (os.cpu_count() or 4) - 1)
+    try:
+        torch.set_num_threads(cpu_threads)
+    except Exception:
+        pass
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     omnivoice_model, device = load_omnivoice(base_dir)
     kokoro_model, kokoro_voices = load_kokoro(base_dir)
@@ -248,6 +253,11 @@ def main() -> None:
                 if req.get("numStep") is not None:
                     gen_kwargs["generation_config"] = OmniVoiceGenerationConfig(
                         num_step=int(req["numStep"])
+                    )
+                elif device == "cpu":
+                    cpu_steps = int(os.environ.get("OMNIVOICE_CPU_STEPS", "16"))
+                    gen_kwargs["generation_config"] = OmniVoiceGenerationConfig(
+                        num_step=cpu_steps
                     )
 
                 with torch.inference_mode():

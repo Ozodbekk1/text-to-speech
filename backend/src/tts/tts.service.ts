@@ -17,6 +17,13 @@ import * as readline from 'readline';
 import type { AuthenticatedContext } from '../auth/auth.service';
 import { DatabaseService } from '../database/database.service';
 
+export type GenerationSource =
+  | 'studio'
+  | 'voice_design'
+  | 'voice_cloning'
+  | 'preview'
+  | 'api';
+
 export interface SynthesizeOptions {
   engine?: 'omnivoice' | 'kokoro';
   language?: string;
@@ -31,6 +38,8 @@ export interface SynthesizeOptions {
   refAudioBase64?: string;
   refText?: string;
   filename?: string;
+  isPreview?: boolean;
+  source?: GenerationSource;
 }
 
 export interface SynthesizeResult {
@@ -40,6 +49,10 @@ export interface SynthesizeResult {
   sampleRate: number;
   audioUrl: string;
   charsUsed: number;
+  tokensUsed: number;
+  textCharCount: number;
+  costMultiplier: number;
+  source: GenerationSource;
   remainingChars: number;
 }
 
@@ -76,8 +89,15 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
 
     this.workerScript = path.join(this.backendRoot, 'python', 'tts_worker.py');
 
-    const venvPython = path.join(this.backendRoot, '.venv', 'bin', 'python');
-    this.pythonBin = fs.existsSync(venvPython) ? venvPython : 'python3';
+    const venvPython =
+      process.platform === 'win32'
+        ? path.join(this.backendRoot, '.venv', 'Scripts', 'python.exe')
+        : path.join(this.backendRoot, '.venv', 'bin', 'python');
+    this.pythonBin = fs.existsSync(venvPython)
+      ? venvPython
+      : process.platform === 'win32'
+        ? 'python'
+        : 'python3';
   }
 
   onModuleInit() {
@@ -135,9 +155,9 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
   getLanguages() {
     return [
       { code: 'auto', name: 'Auto (Detect Language)', sampleText: '' },
-      { code: 'en-us', name: 'English (US)', sampleText: 'Hello! Welcome to VoxForge neural speech studio.' },
+      { code: 'en-us', name: 'English (US)', sampleText: 'Hello! Welcome to VorexForge neural speech studio.' },
       { code: 'en-gb', name: 'English (UK)', sampleText: 'Good afternoon! This is a British English voice test.' },
-      { code: 'uz', name: 'Uzbek', sampleText: "Salom! VoxForge neyron ovoz studiyasiga xush kelibsiz." },
+      { code: 'uz', name: 'Uzbek', sampleText: "Salom! VorexForge neyron ovoz studiyasiga xush kelibsiz." },
       { code: 'ru', name: 'Russian', sampleText: 'Привет! Добро пожаловать в студию нейросетевого синтеза речи.' },
       { code: 'tr', name: 'Turkish', sampleText: 'Merhaba! Yapay zeka ses stüdyosuna hoş geldiniz.' },
       { code: 'es', name: 'Spanish', sampleText: '¡Hola! Bienvenido a nuestro estudio de voz neuronal.' },
@@ -163,35 +183,45 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
   }
 
   getHistory(userId: string, limit = 50) {
+    const safeLimit = Math.min(100, Math.max(1, limit));
     const rows = this.dbService.connection
       .prepare(
-        `SELECT id, text_preview, char_count, voice, language, speed, filename, sample_rate, created_at
+        `SELECT id, text_preview, char_count, tokens_used, voice, language, speed, filename, sample_rate, source, created_at
          FROM tts_generations
-         WHERE user_id = ?
+         WHERE user_id = ? AND source != 'preview'
          ORDER BY created_at DESC
          LIMIT ?`,
       )
-      .all(userId, Math.min(100, Math.max(1, limit))) as Array<{
+      .all(userId, safeLimit * 2) as Array<{
       id: string;
       text_preview: string;
       char_count: number;
+      tokens_used: number;
       voice: string;
       language: string;
       speed: number;
       filename: string;
       sample_rate: number;
+      source: string;
       created_at: string;
     }>;
 
-    return rows.map((r) => ({
+    // Only return generated clips whose WAV file actually exists on disk
+    const existing = rows.filter((r) =>
+      fs.existsSync(path.join(this.audioDir, path.basename(r.filename))),
+    );
+
+    return existing.slice(0, safeLimit).map((r) => ({
       id: r.id,
       textPreview: r.text_preview,
       charCount: r.char_count,
+      tokensUsed: r.tokens_used || r.char_count,
       voice: r.voice,
       language: r.language,
       speed: r.speed,
       filename: r.filename,
       sampleRate: r.sample_rate,
+      source: r.source,
       audioUrl: `/tts/audio/${encodeURIComponent(r.filename)}`,
       createdAt: r.created_at,
     }));
@@ -218,12 +248,49 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
     return { message: 'Audio generation deleted.', id };
   }
 
+  private calculateTokenCost(
+    charCount: number,
+    engine: 'omnivoice' | 'kokoro',
+    options: SynthesizeOptions,
+  ): { tokens: number; multiplier: number } {
+    if (options.refAudioBase64 && options.refAudioBase64.trim()) {
+      return {
+        tokens: Math.max(200, charCount * 8),
+        multiplier: 8,
+      };
+    }
+    if (
+      (options.isPreview || options.source === 'preview') &&
+      engine === 'kokoro' &&
+      charCount <= 120
+    ) {
+      return {
+        tokens: Math.max(60, charCount * 2),
+        multiplier: 2,
+      };
+    }
+    if (engine === 'kokoro') {
+      return {
+        tokens: Math.max(75, charCount * 3),
+        multiplier: 3,
+      };
+    }
+    return {
+      tokens: Math.max(125, charCount * 5),
+      multiplier: 5,
+    };
+  }
+
   async synthesizeForUser(
     auth: AuthenticatedContext,
     text: string,
     options: SynthesizeOptions = {},
   ): Promise<SynthesizeResult> {
-    const charCount = text.length;
+    const trimmed = text.trim();
+    const charCount = trimmed.length;
+    if (charCount === 0) {
+      throw new BadRequestException('Text must not be empty.');
+    }
 
     if (charCount > auth.plan.max_chars_per_request) {
       throw new BadRequestException(
@@ -231,12 +298,26 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    if (auth.user.chars_used + charCount > auth.plan.monthly_char_limit) {
+    const engine: 'omnivoice' | 'kokoro' = options.engine ?? 'omnivoice';
+    const source: GenerationSource = options.isPreview
+      ? 'preview'
+      : options.source ??
+        (auth.authType === 'api_key'
+          ? 'api'
+          : options.refAudioBase64
+            ? 'voice_cloning'
+            : 'studio');
+
+    const { tokens: tokenCost, multiplier: costMultiplier } =
+      this.calculateTokenCost(charCount, engine, { ...options, source });
+
+    if (auth.user.chars_used + tokenCost > auth.plan.monthly_char_limit) {
       throw new HttpException(
         {
           statusCode: HttpStatus.PAYMENT_REQUIRED,
-          error: 'Monthly character quota exceeded',
-          message: `Monthly quota exceeded (${auth.user.chars_used}/${auth.plan.monthly_char_limit} chars used on ${auth.plan.name} plan). Upgrade your plan to continue.`,
+          error: 'Monthly token quota exceeded',
+          message: `This request requires ${tokenCost} tokens (${costMultiplier}x rate), exceeding your remaining balance (${Math.max(0, auth.plan.monthly_char_limit - auth.user.chars_used)}/${auth.plan.monthly_char_limit} tokens on ${auth.plan.name} plan). Upgrade your plan to continue.`,
+          tokensRequired: tokenCost,
           charsUsed: auth.user.chars_used,
           monthlyCharLimit: auth.plan.monthly_char_limit,
         },
@@ -244,19 +325,26 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    const engine = options.engine ?? 'omnivoice';
-    const voice = options.voice ?? 'af_heart';
+    const voice =
+      engine === 'kokoro'
+        ? options.voice ?? 'af_heart'
+        : options.refAudioBase64
+          ? 'OmniVoice Clone'
+          : options.instruct?.trim()
+            ? 'OmniVoice Custom'
+            : `OmniVoice (${options.gender ?? 'female'})`;
+
     const language =
       options.language && options.language !== 'auto'
         ? options.language
         : engine === 'kokoro'
-          ? this.voiceLanguageCode(voice.slice(0, 2))
+          ? this.voiceLanguageCode((options.voice ?? 'af_heart').slice(0, 2))
           : 'auto';
     const speed = options.speed ?? 1.0;
 
-    const synth = await this.runWorkerSynthesis(text, {
+    const synth = await this.runWorkerSynthesis(trimmed, {
       engine,
-      voice,
+      voice: options.voice ?? 'af_heart',
       language,
       speed,
       gender: options.gender,
@@ -273,36 +361,82 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
     const generationId = randomUUID();
     const createdAt = new Date().toISOString();
     const db = this.dbService.connection;
+    let remainingChars = 0;
 
-    db.prepare(
-      'UPDATE users SET chars_used = chars_used + ?, requests_used = requests_used + 1 WHERE id = ?',
-    ).run(charCount, auth.user.id);
+    // Atomic quota deduction to prevent concurrent race conditions on Free/paid tiers
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const fresh = db
+        .prepare('SELECT chars_used FROM users WHERE id = ?')
+        .get(auth.user.id) as { chars_used: number } | undefined;
 
-    db.prepare(
-      `INSERT INTO tts_generations (
-        id, user_id, api_key_id, text_preview, char_count,
-        voice, language, speed, filename, sample_rate, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      generationId,
-      auth.user.id,
-      auth.apiKeyId,
-      text.slice(0, 140),
-      charCount,
-      voice,
-      language,
-      speed,
-      synth.filename,
-      synth.sampleRate,
-      createdAt,
-    );
+      const currentUsed = fresh?.chars_used ?? auth.user.chars_used;
+      if (currentUsed + tokenCost > auth.plan.monthly_char_limit) {
+        db.exec('ROLLBACK');
+        if (fs.existsSync(synth.filePath)) {
+          fs.unlinkSync(synth.filePath);
+        }
+        throw new HttpException(
+          {
+            statusCode: HttpStatus.PAYMENT_REQUIRED,
+            error: 'Monthly token quota exceeded',
+            message: `Monthly token quota exceeded (${currentUsed}/${auth.plan.monthly_char_limit} tokens used on ${auth.plan.name} plan).`,
+            tokensRequired: tokenCost,
+            charsUsed: currentUsed,
+            monthlyCharLimit: auth.plan.monthly_char_limit,
+          },
+          HttpStatus.PAYMENT_REQUIRED,
+        );
+      }
 
-    const newCharsUsed = auth.user.chars_used + charCount;
+      db.prepare(
+        'UPDATE users SET chars_used = chars_used + ?, requests_used = requests_used + 1 WHERE id = ?',
+      ).run(tokenCost, auth.user.id);
+
+      db.prepare(
+        `INSERT INTO tts_generations (
+          id, user_id, api_key_id, text_preview, char_count, tokens_used,
+          voice, language, speed, filename, sample_rate, source, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        generationId,
+        auth.user.id,
+        auth.apiKeyId,
+        trimmed.slice(0, 140),
+        charCount,
+        tokenCost,
+        voice,
+        language,
+        speed,
+        synth.filename,
+        synth.sampleRate,
+        source,
+        createdAt,
+      );
+
+      remainingChars = Math.max(
+        0,
+        auth.plan.monthly_char_limit - (currentUsed + tokenCost),
+      );
+      db.exec('COMMIT');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // already rolled back
+      }
+      throw err;
+    }
+
     return {
       id: generationId,
       ...synth,
-      charsUsed: charCount,
-      remainingChars: Math.max(0, auth.plan.monthly_char_limit - newCharsUsed),
+      charsUsed: tokenCost,
+      tokensUsed: tokenCost,
+      textCharCount: charCount,
+      costMultiplier,
+      source,
+      remainingChars,
     };
   }
 

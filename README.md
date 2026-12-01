@@ -34,3 +34,8 @@ cp .env.local.example .env.local
 npm run dev -- -p 3001
 ```
 - Open `http://localhost:3001`
+
+## 4. Google OAuth Login (Optional)
+1. Open [Google Cloud Console → Credentials](https://console.cloud.google.com/apis/credentials) and create an **OAuth 2.0 Client ID** (Web application).
+2. Add **Authorized redirect URI**: `http://localhost:3001/api/auth/google/callback`
+3. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `backend/.env` and restart the backend.

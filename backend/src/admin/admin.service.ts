@@ -43,7 +43,8 @@ export class AdminService {
     const genStats = db
       .prepare(
         `SELECT COUNT(*) as totalGenerations, COALESCE(SUM(char_count), 0) as totalCharsGenerated
-         FROM tts_generations`,
+         FROM tts_generations
+         WHERE source != 'preview'`,
       )
       .get() as { totalGenerations: number; totalCharsGenerated: number };
 
@@ -207,125 +208,171 @@ export class AdminService {
   topUpUser(adminId: string, userId: string, dto: TopUpDto) {
     const cents = this.resolveCents(dto);
     const db = this.dbService.connection;
-    const user = db
-      .prepare('SELECT id, email, balance_cents FROM users WHERE id = ?')
-      .get(userId) as
-      | { id: string; email: string; balance_cents: number }
-      | undefined;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const user = db
+        .prepare('SELECT id, email, balance_cents FROM users WHERE id = ?')
+        .get(userId) as
+        | { id: string; email: string; balance_cents: number }
+        | undefined;
 
-    if (!user) {
-      throw new NotFoundException(`User "${userId}" not found.`);
-    }
+      if (!user) {
+        throw new NotFoundException(`User "${userId}" not found.`);
+      }
 
-    const newBalance = user.balance_cents + cents;
-    const txId = randomUUID();
-    const createdAt = new Date().toISOString();
+      const newBalance = user.balance_cents + cents;
+      const txId = randomUUID();
+      const createdAt = new Date().toISOString();
 
-    db.prepare('UPDATE users SET balance_cents = ? WHERE id = ?').run(
-      newBalance,
-      userId,
-    );
+      db.prepare('UPDATE users SET balance_cents = ? WHERE id = ?').run(
+        newBalance,
+        userId,
+      );
 
-    db.prepare(
-      `INSERT INTO wallet_transactions (id, user_id, admin_id, type, amount_cents, balance_after_cents, note, created_at)
-       VALUES (?, ?, ?, 'topup', ?, ?, ?, ?)`,
-    ).run(
-      txId,
-      userId,
-      adminId,
-      cents,
-      newBalance,
-      dto.note?.trim() || 'Admin balance top-up',
-      createdAt,
-    );
-
-    return {
-      message: `Topped up $${(cents / 100).toFixed(2)} for ${user.email}.`,
-      userId,
-      balanceCents: newBalance,
-      balanceUsd: Number((newBalance / 100).toFixed(2)),
-      transaction: {
-        id: txId,
-        type: 'topup',
-        amountCents: cents,
-        amountUsd: Number((cents / 100).toFixed(2)),
-        balanceAfterCents: newBalance,
-        note: dto.note?.trim() || 'Admin balance top-up',
+      db.prepare(
+        `INSERT INTO wallet_transactions (id, user_id, admin_id, type, amount_cents, balance_after_cents, note, created_at)
+         VALUES (?, ?, ?, 'topup', ?, ?, ?, ?)`,
+      ).run(
+        txId,
+        userId,
+        adminId,
+        cents,
+        newBalance,
+        dto.note?.trim() || 'Admin balance top-up',
         createdAt,
-      },
-    };
+      );
+      db.exec('COMMIT');
+
+      return {
+        message: `Topped up $${(cents / 100).toFixed(2)} for ${user.email}.`,
+        userId,
+        balanceCents: newBalance,
+        balanceUsd: Number((newBalance / 100).toFixed(2)),
+        transaction: {
+          id: txId,
+          type: 'topup',
+          amountCents: cents,
+          amountUsd: Number((cents / 100).toFixed(2)),
+          balanceAfterCents: newBalance,
+          note: dto.note?.trim() || 'Admin balance top-up',
+          createdAt,
+        },
+      };
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
   }
 
   debitUser(adminId: string, userId: string, dto: TopUpDto) {
     const cents = this.resolveCents(dto);
     const db = this.dbService.connection;
-    const user = db
-      .prepare('SELECT id, email, balance_cents FROM users WHERE id = ?')
-      .get(userId) as
-      | { id: string; email: string; balance_cents: number }
-      | undefined;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const user = db
+        .prepare('SELECT id, email, balance_cents FROM users WHERE id = ?')
+        .get(userId) as
+        | { id: string; email: string; balance_cents: number }
+        | undefined;
 
-    if (!user) {
-      throw new NotFoundException(`User "${userId}" not found.`);
-    }
-    if (user.balance_cents < cents) {
-      throw new BadRequestException(
-        `Cannot debit $${(cents / 100).toFixed(2)}; user balance is only $${(user.balance_cents / 100).toFixed(2)}.`,
+      if (!user) {
+        throw new NotFoundException(`User "${userId}" not found.`);
+      }
+      if (user.balance_cents < cents) {
+        throw new BadRequestException(
+          `Cannot debit $${(cents / 100).toFixed(2)}; user balance is only $${(user.balance_cents / 100).toFixed(2)}.`,
+        );
+      }
+
+      const newBalance = user.balance_cents - cents;
+      const txId = randomUUID();
+      const createdAt = new Date().toISOString();
+
+      db.prepare('UPDATE users SET balance_cents = ? WHERE id = ?').run(
+        newBalance,
+        userId,
       );
+
+      db.prepare(
+        `INSERT INTO wallet_transactions (id, user_id, admin_id, type, amount_cents, balance_after_cents, note, created_at)
+         VALUES (?, ?, ?, 'debit', ?, ?, ?, ?)`,
+      ).run(
+        txId,
+        userId,
+        adminId,
+        -cents,
+        newBalance,
+        dto.note?.trim() || 'Admin balance adjustment',
+        createdAt,
+      );
+      db.exec('COMMIT');
+
+      return {
+        message: `Debited $${(cents / 100).toFixed(2)} from ${user.email}.`,
+        userId,
+        balanceCents: newBalance,
+        balanceUsd: Number((newBalance / 100).toFixed(2)),
+        transactionId: txId,
+      };
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
     }
-
-    const newBalance = user.balance_cents - cents;
-    const txId = randomUUID();
-    const createdAt = new Date().toISOString();
-
-    db.prepare('UPDATE users SET balance_cents = ? WHERE id = ?').run(
-      newBalance,
-      userId,
-    );
-
-    db.prepare(
-      `INSERT INTO wallet_transactions (id, user_id, admin_id, type, amount_cents, balance_after_cents, note, created_at)
-       VALUES (?, ?, ?, 'debit', ?, ?, ?, ?)`,
-    ).run(
-      txId,
-      userId,
-      adminId,
-      -cents,
-      newBalance,
-      dto.note?.trim() || 'Admin balance adjustment',
-      createdAt,
-    );
-
-    return {
-      message: `Debited $${(cents / 100).toFixed(2)} from ${user.email}.`,
-      userId,
-      balanceCents: newBalance,
-      balanceUsd: Number((newBalance / 100).toFixed(2)),
-      transactionId: txId,
-    };
   }
 
-  updateUser(userId: string, dto: UpdateUserAdminDto) {
+  updateUser(userId: string, dto: UpdateUserAdminDto, actingAdminId?: string) {
     const db = this.dbService.connection;
     const user = db
-      .prepare('SELECT id FROM users WHERE id = ?')
-      .get(userId) as { id: string } | undefined;
+      .prepare('SELECT id, role, is_active FROM users WHERE id = ?')
+      .get(userId) as { id: string; role: string; is_active: number } | undefined;
 
     if (!user) {
       throw new NotFoundException(`User "${userId}" not found.`);
+    }
+
+    if (actingAdminId && actingAdminId === userId) {
+      if (dto.role !== undefined && dto.role !== 'admin') {
+        throw new BadRequestException(
+          'You cannot demote your own administrator account.',
+        );
+      }
+      if (dto.isActive === false) {
+        throw new BadRequestException(
+          'You cannot suspend your own administrator account.',
+        );
+      }
     }
 
     if (dto.planId !== undefined) {
       const plan = db
-        .prepare('SELECT id FROM plans WHERE id = ?')
-        .get(dto.planId) as { id: string } | undefined;
+        .prepare('SELECT id, price_monthly_cents FROM plans WHERE id = ?')
+        .get(dto.planId) as { id: string; price_monthly_cents: number } | undefined;
       if (!plan) {
         throw new NotFoundException(`Plan "${dto.planId}" not found.`);
       }
-      db.prepare('UPDATE users SET plan_id = ? WHERE id = ?').run(
-        dto.planId,
-        userId,
-      );
+      if (plan.price_monthly_cents > 0) {
+        const nowIso = new Date().toISOString();
+        const expiresIso = DatabaseService.addOneMonthIso(nowIso);
+        db.prepare(
+          `UPDATE users
+           SET plan_id = ?, plan_started_at = ?, plan_expires_at = ?, pending_plan_id = NULL
+           WHERE id = ?`,
+        ).run(dto.planId, nowIso, expiresIso, userId);
+      } else {
+        db.prepare(
+          `UPDATE users
+           SET plan_id = ?, plan_started_at = NULL, plan_expires_at = NULL, pending_plan_id = NULL
+           WHERE id = ?`,
+        ).run(dto.planId, userId);
+      }
     }
 
     if (dto.role !== undefined) {
@@ -361,9 +408,10 @@ export class AdminService {
     const conditions: string[] = [];
     const params: Array<string | number> = [];
 
-    if (query.userId) {
-      conditions.push('t.user_id = ?');
-      params.push(query.userId);
+    if (query.userId?.trim()) {
+      const term = query.userId.trim();
+      conditions.push('(t.user_id = ? OR u.email LIKE ?)');
+      params.push(term, `%${term}%`);
     }
     if (query.type) {
       conditions.push('t.type = ?');
@@ -373,7 +421,12 @@ export class AdminService {
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const totalRow = db
-      .prepare(`SELECT COUNT(*) as total FROM wallet_transactions t ${where}`)
+      .prepare(
+        `SELECT COUNT(*) as total
+         FROM wallet_transactions t
+         JOIN users u ON u.id = t.user_id
+         ${where}`,
+      )
       .get(...params) as { total: number };
 
     const rows = db
@@ -485,11 +538,21 @@ export class AdminService {
     const limit = Math.min(100, Math.max(1, query.limit ?? 30));
     const offset = Math.max(0, query.offset ?? 0);
 
-    const where = query.userId ? 'WHERE g.user_id = ?' : '';
-    const params = query.userId ? [query.userId] : [];
+    const trimmedUserFilter = query.userId?.trim();
+    const where = trimmedUserFilter
+      ? "WHERE (g.user_id = ? OR u.email LIKE ?) AND g.source != 'preview'"
+      : "WHERE g.source != 'preview'";
+    const params = trimmedUserFilter
+      ? [trimmedUserFilter, `%${trimmedUserFilter}%`]
+      : [];
 
     const totalRow = db
-      .prepare(`SELECT COUNT(*) as total FROM tts_generations g ${where}`)
+      .prepare(
+        `SELECT COUNT(*) as total
+         FROM tts_generations g
+         JOIN users u ON u.id = g.user_id
+         ${where}`,
+      )
       .get(...params) as { total: number };
 
     const rows = db
@@ -507,6 +570,8 @@ export class AdminService {
       user_email: string;
       text_preview: string;
       char_count: number;
+      tokens_used: number;
+      source: string;
       voice: string;
       language: string;
       speed: number;
@@ -525,6 +590,8 @@ export class AdminService {
         userEmail: g.user_email,
         textPreview: g.text_preview,
         charCount: g.char_count,
+        tokensUsed: g.tokens_used || g.char_count,
+        source: g.source || 'studio',
         voice: g.voice,
         language: g.language,
         speed: g.speed,

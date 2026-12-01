@@ -25,10 +25,16 @@ export interface UserRecord {
   email: string;
   name: string;
   password_hash: string;
+  google_id?: string | null;
+  auth_provider?: 'local' | 'google';
+  avatar_url?: string | null;
   role: 'user' | 'admin';
   balance_cents: number;
   is_active: number;
   plan_id: string;
+  plan_started_at?: string | null;
+  plan_expires_at?: string | null;
+  pending_plan_id?: string | null;
   period_start: string;
   chars_used: number;
   requests_used: number;
@@ -79,8 +85,23 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     this.db.exec('PRAGMA foreign_keys = ON;');
     this.createTables();
     this.migrateUsersTable();
+    this.migrateGenerationsTable();
     this.seedPlans();
     this.seedDefaultAdmin();
+    this.backfillPaidPlanCycles();
+  }
+
+  private backfillPaidPlanCycles() {
+    const nowIso = new Date().toISOString();
+    const expiresIso = DatabaseService.addOneMonthIso(nowIso);
+    this.db
+      .prepare(
+        `UPDATE users
+         SET plan_started_at = ?, plan_expires_at = ?
+         WHERE plan_expires_at IS NULL
+           AND plan_id IN (SELECT id FROM plans WHERE price_monthly_cents > 0)`,
+      )
+      .run(nowIso, expiresIso);
   }
 
   get connection() {
@@ -93,6 +114,28 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   static currentMonthStartIso(): string {
     const now = new Date();
     return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+  }
+
+  static nextMonthStartIso(fromDate = new Date()): string {
+    return new Date(
+      Date.UTC(fromDate.getUTCFullYear(), fromDate.getUTCMonth() + 1, 1),
+    ).toISOString();
+  }
+
+  static addOneMonthIso(fromIso: string): string {
+    const d = new Date(fromIso);
+    const year = d.getUTCFullYear();
+    const month = d.getUTCMonth();
+    const day = d.getUTCDate();
+    const hours = d.getUTCHours();
+    const mins = d.getUTCMinutes();
+    const secs = d.getUTCSeconds();
+    const ms = d.getUTCMilliseconds();
+    const lastDayNextMonth = new Date(Date.UTC(year, month + 2, 0)).getUTCDate();
+    const clampedDay = Math.min(day, lastDayNextMonth);
+    return new Date(
+      Date.UTC(year, month + 1, clampedDay, hours, mins, secs, ms),
+    ).toISOString();
   }
 
   private createTables() {
@@ -181,6 +224,58 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     if (!names.has('is_active')) {
       this.db.exec(`ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1;`);
     }
+    if (!names.has('google_id')) {
+      this.db.exec(`ALTER TABLE users ADD COLUMN google_id TEXT;`);
+    }
+    if (!names.has('auth_provider')) {
+      this.db.exec(`ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'local';`);
+    }
+    if (!names.has('avatar_url')) {
+      this.db.exec(`ALTER TABLE users ADD COLUMN avatar_url TEXT;`);
+    }
+    if (!names.has('plan_started_at')) {
+      this.db.exec(`ALTER TABLE users ADD COLUMN plan_started_at TEXT;`);
+    }
+    if (!names.has('plan_expires_at')) {
+      this.db.exec(`ALTER TABLE users ADD COLUMN plan_expires_at TEXT;`);
+    }
+    if (!names.has('pending_plan_id')) {
+      this.db.exec(`ALTER TABLE users ADD COLUMN pending_plan_id TEXT;`);
+    }
+    this.db.exec(
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_id ON users(google_id) WHERE google_id IS NOT NULL;`,
+    );
+  }
+
+  private migrateGenerationsTable() {
+    const cols = this.db
+      .prepare('PRAGMA table_info(tts_generations)')
+      .all() as Array<{ name: string }>;
+    const names = new Set(cols.map((c) => c.name));
+    if (!names.has('source')) {
+      this.db.exec(
+        `ALTER TABLE tts_generations ADD COLUMN source TEXT NOT NULL DEFAULT 'studio';`,
+      );
+      // Classify legacy Voice Library sample previews so Recent Audio stays clean
+      this.db.exec(
+        `UPDATE tts_generations
+         SET source = 'preview'
+         WHERE char_count <= 80
+           AND (
+             text_preview = 'Hello! Welcome to VoxForge neural speech studio.'
+             OR text_preview = 'Hello! Welcome to VorexForge neural speech studio.'
+             OR text_preview LIKE 'Hello! This is % neural speech studio.'
+           );`,
+      );
+    }
+    if (!names.has('tokens_used')) {
+      this.db.exec(
+        `ALTER TABLE tts_generations ADD COLUMN tokens_used INTEGER NOT NULL DEFAULT 0;`,
+      );
+      this.db.exec(
+        `UPDATE tts_generations SET tokens_used = char_count WHERE tokens_used = 0;`,
+      );
+    }
   }
 
   private seedDefaultAdmin() {
@@ -227,17 +322,18 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       {
         id: 'free',
         name: 'Free',
-        description: 'For testing and hobby projects',
+        description: 'For quick testing and trying out voices',
         price_monthly_cents: 0,
-        monthly_char_limit: 10_000,
-        rpm_limit: 10,
-        max_chars_per_request: 1_000,
-        max_api_keys: 2,
+        monthly_char_limit: 2_500,
+        rpm_limit: 5,
+        max_chars_per_request: 400,
+        max_api_keys: 1,
         features_json: JSON.stringify([
-          '10,000 characters / month',
-          '10 requests / minute',
-          'Up to 2 developer API keys',
-          'All 54 Kokoro ONNX voices',
+          '2,500 tokens / month',
+          'Up to 400 characters / request',
+          '5 requests / minute',
+          '1 developer API key',
+          'Kokoro (3x), OmniVoice (5x), Cloning (8x)',
         ]),
       },
       {
@@ -250,10 +346,11 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         max_chars_per_request: 5_000,
         max_api_keys: 10,
         features_json: JSON.stringify([
-          '250,000 characters / month',
+          '250,000 tokens / month',
+          'Up to 5,000 characters / request',
           '60 requests / minute',
           'Up to 10 developer API keys',
-          'Priority synthesis & speed control',
+          'Full OmniVoice Design, Cloning & Kokoro',
         ]),
       },
       {
@@ -266,10 +363,11 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         max_chars_per_request: 15_000,
         max_api_keys: 50,
         features_json: JSON.stringify([
-          '2,000,000 characters / month',
+          '2,000,000 tokens / month',
+          'Up to 15,000 characters / request',
           '300 requests / minute',
           'Up to 50 developer API keys',
-          'Commercial usage & dedicated SLA',
+          'Commercial usage & dedicated throughput',
         ]),
       },
     ];
@@ -280,15 +378,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         monthly_char_limit, rpm_limit, max_chars_per_request,
         max_api_keys, features_json
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        name = excluded.name,
-        description = excluded.description,
-        price_monthly_cents = excluded.price_monthly_cents,
-        monthly_char_limit = excluded.monthly_char_limit,
-        rpm_limit = excluded.rpm_limit,
-        max_chars_per_request = excluded.max_chars_per_request,
-        max_api_keys = excluded.max_api_keys,
-        features_json = excluded.features_json
+      ON CONFLICT(id) DO NOTHING
     `);
 
     for (const p of plans) {

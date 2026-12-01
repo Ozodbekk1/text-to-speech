@@ -72,8 +72,12 @@ export class AdminController {
 
   @Patch('users/:id')
   @ApiOperation({ summary: 'Update user plan, role, active status, or reset monthly usage' })
-  updateUser(@Param('id') userId: string, @Body() dto: UpdateUserAdminDto) {
-    return this.adminService.updateUser(userId, dto);
+  updateUser(
+    @Req() req: RequestWithAuth,
+    @Param('id') userId: string,
+    @Body() dto: UpdateUserAdminDto,
+  ) {
+    return this.adminService.updateUser(userId, dto, req.auth!.user.id);
   }
 
   @Get('transactions')

@@ -20,6 +20,8 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import {
+  IsBoolean,
+  IsIn,
   IsNumber,
   IsOptional,
   IsString,
@@ -124,6 +126,22 @@ export class SynthesizeDto {
   @IsOptional()
   @IsString()
   filename?: string;
+
+  @ApiPropertyOptional({
+    example: false,
+    description: 'Marks a voice-library sample preview so it does not clutter user audio history',
+  })
+  @IsOptional()
+  @IsBoolean()
+  isPreview?: boolean;
+
+  @ApiPropertyOptional({
+    example: 'studio',
+    enum: ['studio', 'voice_design', 'voice_cloning', 'preview', 'api'],
+  })
+  @IsOptional()
+  @IsIn(['studio', 'voice_design', 'voice_cloning', 'preview', 'api'])
+  source?: 'studio' | 'voice_design' | 'voice_cloning' | 'preview' | 'api';
 }
 
 @ApiTags('Text-to-Speech')
@@ -187,6 +205,8 @@ export class TtsController {
         refAudioBase64: body.refAudioBase64,
         refText: body.refText,
         filename: body.filename,
+        isPreview: body.isPreview,
+        source: body.source,
       },
     );
 

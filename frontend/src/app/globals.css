@@ -1,43 +1,196 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Voiceone AI Voice Studio — Arctic Glacier (Light) & Midnight Obsidian (Dark) */
 :root {
-  --background: #06080f;
-  --foreground: #f1f5f9;
+  color-scheme: light;
+  --background: oklch(0.978 0.008 228);
+  --foreground: oklch(0.175 0.032 248);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.175 0.032 248);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.175 0.032 248);
+  --primary: oklch(0.55 0.135 204);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.935 0.018 224);
+  --secondary-foreground: oklch(0.22 0.04 242);
+  --muted: oklch(0.945 0.014 228);
+  --muted-foreground: oklch(0.46 0.032 242);
+  --accent: oklch(0.925 0.032 198);
+  --accent-foreground: oklch(0.2 0.048 215);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.875 0.018 232);
+  --input: oklch(0.875 0.018 232);
+  --ring: oklch(0.55 0.135 204);
+  --chart-1: oklch(0.58 0.14 202);
+  --chart-2: oklch(0.6 0.15 162);
+  --chart-3: oklch(0.52 0.15 248);
+  --chart-4: oklch(0.72 0.16 78);
+  --chart-5: oklch(0.58 0.18 302);
+  --radius: 0.75rem;
+  --sidebar: oklch(0.99 0.006 228);
+  --sidebar-foreground: oklch(0.175 0.032 248);
+  --sidebar-primary: oklch(0.55 0.135 204);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.935 0.025 208);
+  --sidebar-accent-foreground: oklch(0.2 0.048 215);
+  --sidebar-border: oklch(0.885 0.016 232);
+  --sidebar-ring: oklch(0.55 0.135 204);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.13 0.024 248);
+  --foreground: oklch(0.96 0.01 228);
+  --card: oklch(0.172 0.028 248);
+  --card-foreground: oklch(0.96 0.01 228);
+  --popover: oklch(0.185 0.03 248);
+  --popover-foreground: oklch(0.96 0.01 228);
+  --primary: oklch(0.76 0.145 194);
+  --primary-foreground: oklch(0.13 0.03 245);
+  --secondary: oklch(0.228 0.034 246);
+  --secondary-foreground: oklch(0.92 0.018 220);
+  --muted: oklch(0.205 0.028 248);
+  --muted-foreground: oklch(0.71 0.03 234);
+  --accent: oklch(0.25 0.052 212);
+  --accent-foreground: oklch(0.96 0.015 202);
+  --destructive: oklch(0.65 0.21 24);
+  --border: oklch(0.34 0.042 240 / 46%);
+  --input: oklch(0.3 0.04 240 / 62%);
+  --ring: oklch(0.76 0.145 194);
+  --chart-1: oklch(0.76 0.145 194);
+  --chart-2: oklch(0.75 0.165 162);
+  --chart-3: oklch(0.68 0.15 248);
+  --chart-4: oklch(0.78 0.15 80);
+  --chart-5: oklch(0.68 0.19 306);
+  --sidebar: oklch(0.145 0.026 248);
+  --sidebar-foreground: oklch(0.95 0.012 228);
+  --sidebar-primary: oklch(0.76 0.145 194);
+  --sidebar-primary-foreground: oklch(0.13 0.03 245);
+  --sidebar-accent: oklch(0.22 0.044 224);
+  --sidebar-accent-foreground: oklch(0.95 0.015 205);
+  --sidebar-border: oklch(0.32 0.04 240 / 45%);
+  --sidebar-ring: oklch(0.76 0.145 194);
 }
 
 @theme inline {
+  --font-sans: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+  --font-heading: var(--font-jakarta), var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.35);
+  --radius-2xl: calc(var(--radius) * 1.75);
+  --radius-3xl: calc(var(--radius) * 2.15);
+  --radius-4xl: calc(var(--radius) * 2.5);
 }
 
-body {
-  background-color: #06080f;
+html {
+  scroll-behavior: smooth;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-display {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  letter-spacing: -0.028em;
+  line-height: 1.12;
+}
+
+/* Signature Voiceone cyan-to-emerald gradient text & accents */
+.voiceone-gradient-text {
+  background: linear-gradient(135deg, #22d3ee 0%, #34d399 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.voiceone-gradient-cta {
+  background: linear-gradient(135deg, #06b6d4 0%, #10b981 100%);
+  color: #02101a;
+  box-shadow: 0 8px 28px -6px rgba(6, 182, 212, 0.45);
+}
+
+.voiceone-gradient-cta:hover {
+  background: linear-gradient(135deg, #22d3ee 0%, #34d399 100%);
+  box-shadow: 0 10px 32px -6px rgba(34, 211, 238, 0.55);
+}
+
+.voiceone-ambient-surface {
   background-image:
-    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(99, 102, 241, 0.18), transparent),
-    radial-gradient(ellipse 60% 40% at 85% 10%, rgba(34, 211, 238, 0.08), transparent);
-  background-attachment: fixed;
-  color: var(--foreground);
+    radial-gradient(60% 45% at 15% 0%, rgba(6, 182, 212, 0.08), transparent 70%),
+    radial-gradient(50% 40% at 88% 10%, rgba(16, 185, 129, 0.06), transparent 70%);
 }
 
-@keyframes eq-pulse {
+.dark .voiceone-ambient-surface {
+  background-image:
+    radial-gradient(55% 40% at 15% 0%, rgba(34, 211, 238, 0.11), transparent 70%),
+    radial-gradient(45% 38% at 88% 8%, rgba(52, 211, 153, 0.08), transparent 70%);
+}
+
+@keyframes vf-wave {
   0%, 100% {
-    transform: scaleY(0.35);
-    opacity: 0.6;
+    transform: scaleY(0.26);
+    opacity: 0.5;
   }
   50% {
     transform: scaleY(1);
-    opacity: 1;
+    opacity: 0.95;
   }
 }
 
-.eq-bar {
-  animation: eq-pulse 1.1s ease-in-out infinite;
+.vf-wave-bar {
+  animation: vf-wave 1.5s ease-in-out infinite;
   transform-origin: center;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .vf-wave-bar {
+    animation: none;
+  }
+}
+
+/* Subtle themed scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
@@ -45,10 +198,19 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.2);
+  background: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.35);
+  background: color-mix(in oklch, var(--primary) 60%, transparent);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans selection:bg-primary/25 selection:text-foreground;
+  }
 }

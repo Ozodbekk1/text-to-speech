@@ -20,6 +20,10 @@ audio/*.mp3
 !.env.example
 !.env.local.example
 
+# Python bytecode
+__pycache__/
+*.py[cod]
+
 # OS / IDE
 .DS_Store
 *.log

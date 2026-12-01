@@ -1,12 +1,43 @@
 import type { Metadata } from 'next';
-import { Navbar } from '@/components/Navbar';
-import { AuthProvider } from '@/context/auth-context';
+import { Geist, Geist_Mono, Plus_Jakarta_Sans } from 'next/font/google';
+import { AppProviders } from '@/providers/app-providers';
+import { cn } from '@/lib/utils';
 import './globals.css';
 
+const geist = Geist({
+  subsets: ['latin'],
+  variable: '--font-sans',
+  display: 'swap',
+});
+
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  variable: '--font-jakarta',
+  weight: ['500', '600', '700', '800'],
+  display: 'swap',
+});
+
+const geistMono = Geist_Mono({
+  subsets: ['latin'],
+  variable: '--font-geist-mono',
+  display: 'swap',
+});
+
 export const metadata: Metadata = {
-  title: 'VoxForge — Neural Text-to-Speech Studio & Developer API',
+  title: {
+    default: 'Voiceone — AI Voice Studio',
+    template: '%s | Voiceone',
+  },
   description:
-    'Studio-quality ONNX neural text-to-speech with 54 voices, developer API keys, usage analytics, and admin billing.',
+    'Voiceone AI Voice Studio. Create expressive, natural-sounding speech with Voiceone 2.3 and Voiceone Flash neural speech engines.',
+  icons: {
+    icon: [
+      { url: '/favicon.ico?v=2', type: 'image/x-icon' },
+      { url: '/voiceone-icon.png', type: 'image/png' },
+    ],
+    shortcut: '/favicon.ico?v=2',
+    apple: '/voiceone-icon.png',
+  },
 };
 
 export default function RootLayout({
@@ -15,12 +46,19 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="h-full dark antialiased">
-      <body className="min-h-full flex flex-col bg-[#07090f] text-slate-100 font-sans">
-        <AuthProvider>
-          <Navbar />
-          <main className="flex-1">{children}</main>
-        </AuthProvider>
+    <html
+      lang="en"
+      data-scroll-behavior="smooth"
+      suppressHydrationWarning
+      className={cn(
+        'h-full antialiased font-sans',
+        geist.variable,
+        jakarta.variable,
+        geistMono.variable,
+      )}
+    >
+      <body className="min-h-full bg-background text-foreground font-sans">
+        <AppProviders>{children}</AppProviders>
       </body>
     </html>
   );

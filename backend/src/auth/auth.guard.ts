@@ -1,6 +1,7 @@
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -37,7 +38,10 @@ export class JwtAuthGuard implements CanActivate {
       const { user, plan } = this.authService.getUserWithPlan(payload.sub);
       req.auth = { user, plan, apiKeyId: null, authType: 'jwt' };
       return true;
-    } catch {
+    } catch (err) {
+      if (err instanceof ForbiddenException) {
+        throw err;
+      }
       throw new UnauthorizedException('Invalid or expired JWT token.');
     }
   }
@@ -81,7 +85,10 @@ export class FlexibleAuthGuard implements CanActivate {
       const { user, plan } = this.authService.getUserWithPlan(payload.sub);
       req.auth = { user, plan, apiKeyId: null, authType: 'jwt' };
       return true;
-    } catch {
+    } catch (err) {
+      if (err instanceof ForbiddenException) {
+        throw err;
+      }
       throw new UnauthorizedException('Invalid or expired credentials.');
     }
   }
