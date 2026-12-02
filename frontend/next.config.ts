@@ -11,14 +11,6 @@ const nextConfig: NextConfig = {
       "@tanstack/react-query",
     ],
   },
-  turbopack: {
-    rules: {
-      "*.css": {
-        loaders: ["@tailwindcss/turbopack"],
-        as: "*.css",
-      },
-    },
-  },
 };
 
 export default nextConfig;
