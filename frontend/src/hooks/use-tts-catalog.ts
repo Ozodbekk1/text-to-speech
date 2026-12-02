@@ -30,7 +30,9 @@ export function useTtsLanguages() {
 
 export function useTtsHistory(limit = 50) {
   return useQuery({
-    queryKey: ['tts', 'history', limit],
-    queryFn: () => ttsApi.getHistory(limit),
+    queryKey: ['tts', 'history'],
+    queryFn: () => ttsApi.getHistory(50),
+    select: (items) => (limit < items.length ? items.slice(0, limit) : items),
+    staleTime: 60_000,
   });
 }

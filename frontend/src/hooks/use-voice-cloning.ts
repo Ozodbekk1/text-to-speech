@@ -122,6 +122,8 @@ export function useVoiceCloning() {
         engine: 'omnivoice',
         text: targetText.trim(),
         language,
+        emotion: 'auto',
+        autoEmotion: true,
         refAudioBase64,
         refText: refText.trim() || undefined,
         source: 'voice_cloning',

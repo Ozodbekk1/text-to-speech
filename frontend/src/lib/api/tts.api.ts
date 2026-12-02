@@ -1,5 +1,7 @@
 import { apiRequest, type ApiResponseMeta } from './client';
 import type {
+  BehaviorTagOption,
+  EmotionOption,
   Language,
   SynthesizeRequest,
   SynthesizeResponse,
@@ -33,6 +35,20 @@ export const ttsApi = {
     return data.languages ?? [];
   },
 
+  async getEmotions(): Promise<{
+    emotions: EmotionOption[];
+    behaviorTags: BehaviorTagOption[];
+  }> {
+    const { data } = await apiRequest<{
+      emotions: EmotionOption[];
+      behaviorTags: BehaviorTagOption[];
+    }>('/api/proxy/tts/emotions');
+    return {
+      emotions: data.emotions ?? [],
+      behaviorTags: data.behaviorTags ?? [],
+    };
+  },
+
   async synthesize(
     payload: SynthesizeRequest,
   ): Promise<{ result: SynthesizeResponse; meta: ApiResponseMeta }> {
@@ -49,10 +65,14 @@ export const ttsApi = {
       'style',
       'accent',
       'instruct',
+      'emotion',
+      'autoEmotion',
+      'emotionIntensity',
       'refAudioBase64',
       'refText',
       'filename',
       'isPreview',
+      'speedMode',
       'source',
     ];
     for (const key of optionalKeys) {

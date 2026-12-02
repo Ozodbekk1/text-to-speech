@@ -6,6 +6,7 @@ import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
 import { DatabaseModule } from './database/database.module';
 import { PricingModule } from './pricing/pricing.module';
+import { SfxModule } from './sfx/sfx.module';
 import { TtsModule } from './tts/tts.module';
 
 @Module({
@@ -15,6 +16,7 @@ import { TtsModule } from './tts/tts.module';
     PricingModule,
     ApiKeysModule,
     TtsModule,
+    SfxModule,
     AdminModule,
   ],
   controllers: [AppController],

@@ -66,13 +66,37 @@ export function getSwaggerUrl(): string {
 export const MODEL_LABELS = {
   kokoro: 'Voiceone Flash',
   omnivoice: 'Voiceone 2.3',
+  audioldm: 'Voiceone FX',
+  stable_audio: 'Voiceone Music',
 } as const;
 
 export function formatEngineLabel(engine: string): string {
   const key = engine.trim().toLowerCase();
   if (key === 'kokoro') return MODEL_LABELS.kokoro;
   if (key === 'omnivoice') return MODEL_LABELS.omnivoice;
+  if (key === 'audioldm') return MODEL_LABELS.audioldm;
+  if (key === 'stable_audio') return MODEL_LABELS.stable_audio;
   return engine;
+}
+
+export const EMOTION_LABELS: Record<string, string> = {
+  auto: 'Auto-Detect',
+  neutral: 'Natural',
+  happy: 'Cheerful',
+  laughing: 'Laughing',
+  angry: 'Angry',
+  sad: 'Sad',
+  crying: 'Tearful',
+  excited: 'Excited',
+  surprised: 'Surprised',
+  whisper: 'Whisper',
+  curious: 'Curious',
+};
+
+export function formatEmotionLabel(emotion: string | null | undefined): string {
+  if (!emotion) return 'Natural';
+  const key = emotion.trim().toLowerCase();
+  return EMOTION_LABELS[key] ?? emotion;
 }
 
 export function formatEngineList(
@@ -86,7 +110,11 @@ export function maskModelLabels(text: string): string {
   return text
     .replace(/\bKokoro\s+ONNX\b/gi, MODEL_LABELS.kokoro)
     .replace(/\bKokoro\b/gi, MODEL_LABELS.kokoro)
-    .replace(/\bOmni\s*Voice\b/gi, MODEL_LABELS.omnivoice);
+    .replace(/\bOmni\s*Voice\b/gi, MODEL_LABELS.omnivoice)
+    .replace(/\bAudioLDM(?:-S-Full-v2|\s+v2)?\b/gi, MODEL_LABELS.audioldm)
+    .replace(/\bStable\s+Audio(?:\s+Open)?(?:\s+Small)?\b/gi, MODEL_LABELS.stable_audio)
+    .replace(/\baudioldm\b/gi, MODEL_LABELS.audioldm)
+    .replace(/\bstable_audio\b/gi, MODEL_LABELS.stable_audio);
 }
 
 export interface TokenCostEstimate {

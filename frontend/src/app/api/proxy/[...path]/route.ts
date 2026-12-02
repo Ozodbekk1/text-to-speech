@@ -8,6 +8,7 @@ import {
 
 const ALLOWED_ROOTS = new Set([
   'tts',
+  'sfx',
   'v1',
   'pricing',
   'billing',
@@ -37,7 +38,10 @@ function sanitizeJsonPayload(
     return rest;
   }
   if (
-    (pathStr === 'tts' || pathStr === 'v1/tts') &&
+    (pathStr === 'tts' ||
+      pathStr === 'v1/tts' ||
+      pathStr === 'sfx' ||
+      pathStr === 'v1/sfx') &&
     method === 'POST' &&
     'filePath' in record
   ) {

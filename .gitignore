@@ -1,7 +1,9 @@
 # Dependencies & virtualenvs
 node_modules/
 backend/.venv/
+backend/.venv-audio/
 .venv/
+.venv-audio/
 
 # Build outputs
 backend/dist/
@@ -13,6 +15,11 @@ frontend/out/
 backend/data/
 audio/*.wav
 audio/*.mp3
+
+# Downloaded SFX/Music model weights (fetched via backend/python/download_models.py)
+backend/models/audioldm-s-full-v2/
+backend/models/stable-audio-open-small/
+backend/models/t5-base/
 
 # Environment files
 .env

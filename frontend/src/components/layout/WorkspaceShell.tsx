@@ -3,6 +3,9 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import { ttsApi } from '@/lib/api/tts.api';
+import { billingApi } from '@/lib/api/billing.api';
 import {
   AudioWaveform,
   CreditCard,
@@ -13,6 +16,7 @@ import {
   LogOut,
   Menu,
   Mic,
+  Music,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -49,6 +53,7 @@ const NAV_GROUPS = [
     items: [
       { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { href: '/studio', label: 'Speech Studio', icon: AudioWaveform },
+      { href: '/sound-effects', label: 'Sound FX & Music', icon: Music },
       { href: '/voice-design', label: 'Voice Design', icon: Sliders },
       { href: '/voice-cloning', label: 'Voice Cloning', icon: Mic },
     ],
@@ -75,6 +80,7 @@ const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { user, plan, isAdmin, logout } = useAuth();
   const { track } = useAudioDock();
 
@@ -83,6 +89,25 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
   const { data: usage } = useBillingUsage();
   const { data: health } = useTtsHealth(30_000);
+
+  // Warm shared catalogs once so switching to Studio / Voice Library / Billing is instant
+  React.useEffect(() => {
+    void queryClient.prefetchQuery({
+      queryKey: ['tts', 'voices'],
+      queryFn: ttsApi.getVoices,
+      staleTime: 300_000,
+    });
+    void queryClient.prefetchQuery({
+      queryKey: ['tts', 'languages'],
+      queryFn: ttsApi.getLanguages,
+      staleTime: 300_000,
+    });
+    void queryClient.prefetchQuery({
+      queryKey: ['pricing', 'plans'],
+      queryFn: billingApi.getPlans,
+      staleTime: 300_000,
+    });
+  }, [queryClient]);
 
   const handleLogout = async () => {
     await logout();
@@ -236,7 +261,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     <div className="voiceone-ambient-surface flex min-h-screen bg-background">
       <aside
         className={cn(
-          'hidden shrink-0 border-r border-sidebar-border bg-sidebar/95 backdrop-blur-xl transition-[width] duration-200 lg:block',
+          'hidden shrink-0 border-r border-sidebar-border bg-sidebar transition-[width] duration-200 lg:block',
           collapsed ? 'w-16' : 'w-64',
         )}
       >
@@ -246,7 +271,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border/70 bg-background/80 px-4 backdrop-blur-xl sm:px-6">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border/70 bg-background/95 px-4 backdrop-blur-sm sm:px-6">
           <div className="flex items-center gap-2">
             <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
               <SheetTrigger

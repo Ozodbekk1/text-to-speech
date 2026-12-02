@@ -117,6 +117,8 @@ export function useVoiceDesign() {
               text: text.trim(),
               language,
               speed,
+              emotion: 'auto',
+              autoEmotion: true,
               instruct: instruct.trim() || undefined,
               source: 'voice_design',
             }
@@ -125,6 +127,8 @@ export function useVoiceDesign() {
               text: text.trim(),
               language,
               speed,
+              emotion: 'auto',
+              autoEmotion: true,
               gender,
               age,
               pitch,

@@ -12,12 +12,15 @@ import type {
   RateLimitInfo,
   SpeedMode,
   SynthesizeResponse,
+  TtsEmotion,
   TtsEngine,
 } from '@/lib/api/api.types';
+import type { ExpressiveSample } from '@/lib/utils/emotion-preview';
 import { useAuth } from '@/providers/app-providers';
 import { useAudioDock } from '@/providers/audio-dock-provider';
 import {
   estimateTokenCost,
+  formatEmotionLabel,
   formatEngineLabel,
   formatNumber,
 } from '@/lib/utils/format';
@@ -131,7 +134,7 @@ export function useTtsStudio() {
   const usage = usageQuery.data;
 
   const [selectedEngine, setEngine] = React.useState<TtsEngine>(
-    searchParams.get('engine') === 'omnivoice' ? 'omnivoice' : 'kokoro',
+    searchParams.get('engine') === 'kokoro' ? 'kokoro' : 'omnivoice',
   );
   const engine: TtsEngine =
     availableEngines.length > 0 && !availableEngines.includes(selectedEngine)
@@ -139,7 +142,7 @@ export function useTtsStudio() {
       : selectedEngine;
 
   const [language, setLanguage] = React.useState(
-    searchParams.get('language') || 'en-us',
+    searchParams.get('language') || 'auto',
   );
   const [selectedVoice, setVoice] = React.useState(
     searchParams.get('voice') || 'af_heart',
@@ -147,6 +150,10 @@ export function useTtsStudio() {
   const [voiceFilter, setVoiceFilter] = React.useState('');
   const [speed, setSpeed] = React.useState(1.0);
   const [text, setText] = React.useState('');
+
+  const [emotion, setEmotion] = React.useState<TtsEmotion>('auto');
+  const [autoEmotion, setAutoEmotion] = React.useState(true);
+  const [emotionIntensity, setEmotionIntensity] = React.useState(0.75);
 
   const [gender, setGender] = React.useState<'female' | 'male'>('female');
   const [age, setAge] = React.useState<OmniVoiceAge>('young adult');
@@ -260,6 +267,41 @@ export function useTtsStudio() {
     setWhisper(preset.whisper);
   };
 
+  const loadExpressiveSample = (sample: ExpressiveSample) => {
+    setText(sample.text);
+    setLanguage(sample.language);
+    setEmotion('auto');
+    setAutoEmotion(true);
+    if (availableEngines.includes('omnivoice')) {
+      setEngine('omnivoice');
+    }
+  };
+
+  const handleEmotionChange = (nextEmotion: TtsEmotion) => {
+    setEmotion(nextEmotion);
+    if (
+      nextEmotion !== 'neutral' &&
+      nextEmotion !== 'auto' &&
+      engine === 'kokoro' &&
+      availableEngines.includes('omnivoice')
+    ) {
+      setEngine('omnivoice');
+    }
+  };
+
+  const handleTextChange = (nextText: string) => {
+    setText(nextText);
+    if (
+      /\[(laughter|sigh|dissatisfaction-hnn|surprise-ah|surprise-wa|surprise-oh|question-oh|confirmation-en)\]/i.test(
+        nextText,
+      ) &&
+      engine === 'kokoro' &&
+      availableEngines.includes('omnivoice')
+    ) {
+      setEngine('omnivoice');
+    }
+  };
+
   const loadSample = () => {
     const found =
       languages.find((l) => l.code === language && l.sampleText) ||
@@ -312,6 +354,9 @@ export function useTtsStudio() {
               voice,
               speed,
               speedMode,
+              emotion,
+              autoEmotion,
+              emotionIntensity,
               source: 'studio' as const,
             }
           : {
@@ -320,6 +365,9 @@ export function useTtsStudio() {
               language,
               speed,
               speedMode,
+              emotion,
+              autoEmotion,
+              emotionIntensity,
               gender: instruct.trim() ? undefined : gender,
               age: instruct.trim() ? undefined : age,
               pitch: instruct.trim() ? undefined : pitch,
@@ -336,12 +384,16 @@ export function useTtsStudio() {
       setRateLimit(meta.rateLimit);
       setStage('ready');
 
+      const emoTag =
+        synth.resolvedEmotion && synth.resolvedEmotion !== 'neutral'
+          ? ` · ${formatEmotionLabel(synth.resolvedEmotion)}`
+          : '';
       playTrack({
         id: synth.id,
         src: synth.audioUrl,
         filename: synth.filename,
         title: text.trim().slice(0, 72),
-        subtitle: `${formatEngineLabel(engine)} · ${language} · ${speed}x`,
+        subtitle: `${formatEngineLabel(engine)} · ${language} · ${speed}x${emoTag}`,
       });
 
       await Promise.all([
@@ -391,7 +443,13 @@ export function useTtsStudio() {
     maxAllowedSpeedMode,
     elapsedMs,
     text,
-    setText,
+    setText: handleTextChange,
+    emotion,
+    setEmotion: handleEmotionChange,
+    autoEmotion,
+    setAutoEmotion,
+    emotionIntensity,
+    setEmotionIntensity,
     gender,
     setGender,
     age,
@@ -420,6 +478,7 @@ export function useTtsStudio() {
     usageRatio,
     applyPreset,
     loadSample,
+    loadExpressiveSample,
     importTxtFile,
     pasteFromClipboard,
     generate,

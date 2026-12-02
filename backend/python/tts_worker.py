@@ -9,6 +9,7 @@ import traceback
 
 import soundfile as sf
 import torch
+from emotion_engine import apply_emotional_dsp, build_emotion_plan
 from kokoro_onnx import Kokoro
 from omnivoice import OmniVoice
 from omnivoice.models.omnivoice import OmniVoiceGenerationConfig
@@ -58,6 +59,34 @@ KOKORO_DEFAULT_VOICE_BY_LANG = {
     "hi": {"female": "hf_alpha", "male": "hm_omega"},
     "ja": {"female": "jf_alpha", "male": "jm_kumo"},
     "cmn": {"female": "zf_xiaobei", "male": "zm_yunjian"},
+}
+
+VALID_ACCENTS = {
+    "american accent",
+    "british accent",
+    "australian accent",
+    "chinese accent",
+    "canadian accent",
+    "indian accent",
+    "korean accent",
+    "portuguese accent",
+    "russian accent",
+    "japanese accent",
+}
+
+ACCENT_SHORTHANDS = {
+    "american": "american accent",
+    "us": "american accent",
+    "british": "british accent",
+    "uk": "british accent",
+    "australian": "australian accent",
+    "chinese": "chinese accent",
+    "canadian": "canadian accent",
+    "indian": "indian accent",
+    "korean": "korean accent",
+    "portuguese": "portuguese accent",
+    "russian": "russian accent",
+    "japanese": "japanese accent",
 }
 
 
@@ -124,17 +153,118 @@ def resolve_omnivoice_lang(raw: str | None) -> str | None:
     return OMNIVOICE_LANG_MAP.get(cleaned.lower(), cleaned)
 
 
-def build_instruct(req: dict) -> str | None:
-    if req.get("instruct") and str(req["instruct"]).strip():
-        return str(req["instruct"]).strip()
+def sanitize_omnivoice_instruct(
+    req: dict,
+    pitch_override: str | None = None,
+    whisper_override: bool = False,
+) -> tuple[str | None, str | None]:
+    """Build a strictly valid OmniVoice instruct string without ValueError crashes.
 
-    parts = []
-    for field in ("gender", "age", "pitch", "style", "accent"):
-        val = req.get(field)
-        if isinstance(val, str) and val.strip() and val.strip().lower() != "auto":
-            parts.append(val.strip().lower())
+    Also extracts any free-form emotion hint (e.g. 'angry', 'laughing', 'sad')
+    from user-entered custom instruct text.
+    """
+    inferred_emo: str | None = None
+    gender: str | None = None
+    age: str | None = None
+    pitch: str | None = None
+    style: str | None = "whisper" if whisper_override else None
+    accent: str | None = None
 
-    return ", ".join(parts) if parts else None
+    raw_instruct = req.get("instruct")
+    if isinstance(raw_instruct, str) and raw_instruct.strip():
+        tokens = [t.strip().lower() for t in re.split(r"[,;]+", raw_instruct) if t.strip()]
+        joined = " ".join(tokens)
+
+        if re.search(r"\bfemale|woman|girl\b", joined):
+            gender = "female"
+        elif re.search(r"\bmale|man|boy\b", joined):
+            gender = "male"
+
+        for candidate_age in ("child", "teenager", "young adult", "middle-aged", "elderly"):
+            if candidate_age in joined:
+                age = candidate_age
+                break
+
+        for candidate_pitch in (
+            "very low pitch",
+            "very high pitch",
+            "low pitch",
+            "moderate pitch",
+            "high pitch",
+        ):
+            if candidate_pitch in joined:
+                pitch = candidate_pitch
+                break
+        if pitch is None:
+            if re.search(r"\bdeep|baritone|bass\b", joined):
+                pitch = "low pitch"
+            elif re.search(r"\bbright|soprano\b", joined):
+                pitch = "high pitch"
+
+        if "whisper" in joined or "soft" in joined and "whisper" in joined:
+            style = "whisper"
+
+        for acc in VALID_ACCENTS:
+            if acc in joined:
+                accent = acc
+                break
+        if accent is None:
+            for short_k, full_acc in ACCENT_SHORTHANDS.items():
+                if re.search(rf"\b{re.escape(short_k)}\b", joined):
+                    accent = full_acc
+                    break
+
+        # Free-form emotion keywords inside custom instruct
+        for emo_kw, target_emo in (
+            ("angry", "angry"),
+            ("furious", "angry"),
+            ("laugh", "laughing"),
+            ("cheerful", "happy"),
+            ("happy", "happy"),
+            ("cry", "crying"),
+            ("tearful", "crying"),
+            ("sad", "sad"),
+            ("excited", "excited"),
+            ("surprised", "surprised"),
+            ("whisper", "whisper"),
+        ):
+            if emo_kw in joined:
+                inferred_emo = target_emo
+                break
+    else:
+        g = (req.get("gender") or "").strip().lower()
+        if g in ("male", "female"):
+            gender = g
+
+        a = (req.get("age") or "").strip().lower()
+        if a in ("child", "teenager", "young adult", "middle-aged", "elderly"):
+            age = a
+
+        p = (pitch_override or req.get("pitch") or "").strip().lower()
+        if p in (
+            "very low pitch",
+            "low pitch",
+            "moderate pitch",
+            "high pitch",
+            "very high pitch",
+        ):
+            pitch = p
+
+        st = (req.get("style") or "").strip().lower()
+        if whisper_override or st == "whisper":
+            style = "whisper"
+
+        acc_raw = (req.get("accent") or "").strip().lower()
+        if acc_raw in VALID_ACCENTS:
+            accent = acc_raw
+        elif acc_raw in ACCENT_SHORTHANDS:
+            accent = ACCENT_SHORTHANDS[acc_raw]
+
+    if pitch_override and pitch in (None, "moderate pitch"):
+        pitch = pitch_override
+
+    parts = [x for x in (gender, age, pitch, style, accent) if x]
+    return (", ".join(parts) if parts else None), inferred_emo
 
 
 def decode_ref_audio_to_temp(raw_b64: str) -> str:
@@ -211,6 +341,31 @@ def main() -> None:
                 log(f"Language '{raw_lang}' is not supported by Kokoro; routing to OmniVoice.")
                 engine = "omnivoice"
 
+            # Extract any emotion cue embedded in free-form instruct
+            _, instruct_emo = sanitize_omnivoice_instruct(req)
+            requested_emotion = req.get("emotion") or instruct_emo or "auto"
+            auto_emotion = bool(req.get("autoEmotion", True))
+            emotion_intensity = float(
+                req.get("emotionIntensity")
+                if req.get("emotionIntensity") is not None
+                else 0.75
+            )
+
+            emo_plan = build_emotion_plan(
+                raw_text=text,
+                engine=engine,
+                requested_emotion=requested_emotion,
+                auto_emotion=auto_emotion,
+                emotion_intensity=emotion_intensity,
+                user_pitch=req.get("pitch"),
+                user_style=req.get("style"),
+            )
+
+            base_speed = float(req.get("speed") if req.get("speed") is not None else 1.0)
+            effective_speed = max(
+                0.5, min(2.0, round(base_speed * emo_plan.speed_multiplier, 3))
+            )
+
             if engine == "kokoro":
                 if kokoro_model is None:
                     raise RuntimeError("Kokoro ONNX model is not available.")
@@ -228,19 +383,26 @@ def main() -> None:
                     )
                 else:
                     voice = str(req_voice).strip()
-                speed = float(req.get("speed") if req.get("speed") is not None else 1.0)
-                spoken_text = normalize_spoken_text(text, lang)
+                spoken_text = normalize_spoken_text(emo_plan.processed_text, lang)
                 samples, sample_rate = kokoro_model.create(
-                    spoken_text, voice=voice, speed=speed, lang=lang
+                    spoken_text, voice=voice, speed=effective_speed, lang=lang
+                )
+                samples = apply_emotional_dsp(
+                    samples,
+                    int(sample_rate),
+                    emo_plan.resolved_emotion,
+                    emotion_intensity,
                 )
                 sf.write(output_path, samples, sample_rate)
                 sr = int(sample_rate)
             else:
                 lang = resolve_omnivoice_lang(req.get("language"))
                 spoken_text = (
-                    normalize_spoken_text(text, req.get("language") or lang)
+                    normalize_spoken_text(
+                        emo_plan.processed_text, req.get("language") or lang
+                    )
                     if lang
-                    else text
+                    else emo_plan.processed_text
                 )
                 gen_kwargs: dict = {"text": spoken_text}
                 if lang:
@@ -253,26 +415,34 @@ def main() -> None:
                     if req.get("refText") and str(req["refText"]).strip():
                         gen_kwargs["ref_text"] = str(req["refText"]).strip()
                 else:
-                    instruct = build_instruct(req)
+                    instruct, _ = sanitize_omnivoice_instruct(
+                        req,
+                        pitch_override=emo_plan.pitch_override,
+                        whisper_override=emo_plan.whisper_override,
+                    )
                     if instruct:
                         gen_kwargs["instruct"] = instruct
 
-                if req.get("speed") is not None:
-                    gen_kwargs["speed"] = float(req["speed"])
+                gen_kwargs["speed"] = effective_speed
+
                 if req.get("numStep") is not None:
-                    gen_kwargs["generation_config"] = OmniVoiceGenerationConfig(
-                        num_step=int(req["numStep"])
-                    )
+                    steps = int(req["numStep"])
                 elif device == "cpu":
                     if speed_mode == "turbo":
-                        cpu_steps = 8
+                        steps = 8
                     elif speed_mode == "fast":
-                        cpu_steps = 12
+                        steps = 12
                     else:
-                        cpu_steps = int(os.environ.get("OMNIVOICE_CPU_STEPS", "16"))
-                    gen_kwargs["generation_config"] = OmniVoiceGenerationConfig(
-                        num_step=cpu_steps
-                    )
+                        steps = int(os.environ.get("OMNIVOICE_CPU_STEPS", "16"))
+                else:
+                    steps = 32
+
+                gen_kwargs["generation_config"] = OmniVoiceGenerationConfig(
+                    num_step=steps,
+                    guidance_scale=emo_plan.guidance_scale,
+                    class_temperature=emo_plan.class_temperature,
+                    position_temperature=emo_plan.position_temperature,
+                )
 
                 with torch.inference_mode():
                     audio_output = omnivoice_model.generate(**gen_kwargs)
@@ -280,6 +450,12 @@ def main() -> None:
                 audio_array = audio_output[0]
                 if hasattr(audio_array, "cpu"):
                     audio_array = audio_array.cpu().numpy()
+                audio_array = apply_emotional_dsp(
+                    audio_array,
+                    24000,
+                    emo_plan.resolved_emotion,
+                    emotion_intensity,
+                )
                 sf.write(output_path, audio_array, 24000)
                 sr = 24000
 
@@ -292,6 +468,9 @@ def main() -> None:
                         "outputPath": output_path,
                         "sampleRate": sr,
                         "generationMs": generation_ms,
+                        "resolvedEmotion": emo_plan.resolved_emotion,
+                        "autoDetectedEmotion": emo_plan.auto_detected,
+                        "appliedTags": emo_plan.applied_tags,
                     }
                 ),
                 flush=True,

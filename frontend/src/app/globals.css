@@ -121,7 +121,6 @@
 }
 
 html {
-  scroll-behavior: smooth;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -176,13 +175,44 @@ html {
   }
 }
 
+@keyframes vf-gen-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+@keyframes vf-mini-bar {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
 .vf-wave-bar {
   animation: vf-wave 1.5s ease-in-out infinite;
   transform-origin: center;
 }
 
+.vf-gen-shimmer {
+  animation: vf-gen-shimmer 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+.vf-mini-bar {
+  animation: vf-mini-bar 0.9s ease-in-out infinite;
+  transform-origin: center;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .vf-wave-bar {
+  .vf-wave-bar,
+  .vf-gen-shimmer,
+  .vf-mini-bar {
     animation: none;
   }
 }

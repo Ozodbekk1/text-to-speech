@@ -10,6 +10,7 @@ import {
   Gauge,
   KeyRound,
   Mic,
+  Music,
   Sliders,
   Wallet,
 } from 'lucide-react';
@@ -42,9 +43,9 @@ import {
 } from '@/lib/utils/format';
 
 const QUICK_ACTIONS = [
+  { href: '/sound-effects', label: 'Sound FX & Music', sub: 'Voiceone FX & Music', icon: Music },
   { href: '/voice-design', label: 'Voice Design', sub: 'Sculpt custom timbre', icon: Sliders },
   { href: '/voice-cloning', label: 'Voice Cloning', sub: 'Clone permitted audio', icon: Mic },
-  { href: '/api-keys', label: 'API Keys', sub: 'Integrate REST API', icon: KeyRound },
 ];
 
 export default function DashboardPage() {

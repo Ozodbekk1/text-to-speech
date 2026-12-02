@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { AlertTriangle, Loader2, ShieldCheck, Sparkles } from 'lucide-react';
 import type { Language, SynthesizeResponse } from '@/lib/api/api.types';
 import { ErrorBanner } from '@/components/common/FeedbackBlocks';
+import { GenerateActionButton } from '@/components/audio/GenerateSpeechButton';
 import { WaveformPlayer } from '@/components/audio/WaveformPlayer';
+import { ExpressiveBehaviorToolbar } from '@/components/studio/ExpressiveBehaviorToolbar';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -99,7 +101,14 @@ export function CloneScriptCard({
             </Select>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-2">
+            <ExpressiveBehaviorToolbar
+              textareaId="vc-target"
+              text={targetText}
+              onTextChange={onTargetTextChange}
+              resolvedEmotion={result?.resolvedEmotion}
+              appliedTags={result?.appliedTags}
+            />
             <Label htmlFor="vc-target">Target Script</Label>
             <Textarea
               id="vc-target"
@@ -152,9 +161,8 @@ export function CloneScriptCard({
 
           {error && <ErrorBanner title="Cloning failed" message={error} />}
 
-          <Button
-            size="lg"
-            className="voiceone-gradient-cta w-full border-0 font-semibold"
+          <GenerateActionButton
+            isGenerating={generating}
             disabled={
               generating ||
               !hasFile ||
@@ -164,20 +172,11 @@ export function CloneScriptCard({
               isOverRequestLimit ||
               isOverMonthlyQuota
             }
+            label="Generate Cloned Speech"
+            generatingLabel="Cloning Voice"
             onClick={onGenerate}
-          >
-            {generating ? (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                Cloning Voice...
-              </>
-            ) : (
-              <>
-                <Sparkles className="size-4" />
-                Generate Cloned Speech
-              </>
-            )}
-          </Button>
+            className="w-full"
+          />
         </CardContent>
       </Card>
 

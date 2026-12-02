@@ -277,6 +277,11 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         `UPDATE tts_generations SET tokens_used = char_count WHERE tokens_used = 0;`,
       );
     }
+    if (!names.has('emotion')) {
+      this.db.exec(
+        `ALTER TABLE tts_generations ADD COLUMN emotion TEXT NOT NULL DEFAULT 'neutral';`,
+      );
+    }
   }
 
   private seedDefaultAdmin() {

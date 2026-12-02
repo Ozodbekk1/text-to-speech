@@ -3,13 +3,28 @@
 export type UserRole = 'user' | 'admin';
 export type PlanId = 'free' | 'pro' | 'business';
 export type TtsEngine = 'omnivoice' | 'kokoro';
+export type SfxEngine = 'audioldm' | 'stable_audio';
 export type SpeedMode = 'standard' | 'fast' | 'turbo';
 export type GenerationSource =
   | 'studio'
   | 'voice_design'
   | 'voice_cloning'
+  | 'sound_fx'
   | 'preview'
   | 'api';
+
+export type TtsEmotion =
+  | 'auto'
+  | 'neutral'
+  | 'happy'
+  | 'laughing'
+  | 'angry'
+  | 'sad'
+  | 'crying'
+  | 'excited'
+  | 'surprised'
+  | 'whisper'
+  | 'curious';
 
 export type OmniVoiceAge =
   | 'child'
@@ -103,6 +118,9 @@ export interface SynthesizeRequest {
   style?: 'whisper';
   accent?: string;
   instruct?: string;
+  emotion?: TtsEmotion;
+  autoEmotion?: boolean;
+  emotionIntensity?: number;
   refAudioBase64?: string;
   refText?: string;
   filename?: string;
@@ -126,6 +144,9 @@ export interface SynthesizeResponse {
   generationMs?: number;
   speedMode?: SpeedMode;
   speedLabel?: string;
+  resolvedEmotion?: string;
+  autoDetectedEmotion?: boolean;
+  appliedTags?: string[];
 }
 
 export interface TtsHistoryItem {
@@ -137,10 +158,85 @@ export interface TtsHistoryItem {
   voice: string;
   language: string;
   speed: number;
+  emotion?: string;
   filename: string;
   sampleRate: number;
   audioUrl: string;
   createdAt: string;
+}
+
+export interface EmotionOption {
+  id: TtsEmotion;
+  label: string;
+  description: string;
+}
+
+export interface BehaviorTagOption {
+  tag: string;
+  label: string;
+  description: string;
+}
+
+export interface SfxModelInfo {
+  id: SfxEngine;
+  name: string;
+  repoId: string;
+  installed: boolean;
+  gated: boolean;
+  sampleRate: number;
+  channels: number;
+  minDurationSec: number;
+  maxDurationSec: number;
+  defaultDurationSec: number;
+  description: string;
+}
+
+export interface SfxHealth {
+  ready: boolean;
+  workerRunning: boolean;
+  device: string;
+  engines: SfxEngine[];
+  models: SfxModelInfo[];
+  hfTokenConfigured: boolean;
+  downloadingModel: string | null;
+}
+
+export interface SfxPreset {
+  id: string;
+  category: string;
+  title: string;
+  prompt: string;
+  recommendedEngine: SfxEngine;
+  durationSec: number;
+}
+
+export interface GenerateSfxRequest {
+  prompt: string;
+  engine?: SfxEngine;
+  durationSec?: number;
+  steps?: number;
+  guidanceScale?: number;
+  negativePrompt?: string;
+  seed?: number;
+  speedMode?: SpeedMode;
+  filename?: string;
+}
+
+export interface GenerateSfxResponse {
+  message: string;
+  id: string;
+  engine: SfxEngine;
+  filename: string;
+  sampleRate: number;
+  durationSec: number;
+  audioUrl: string;
+  tokensUsed: number;
+  charsUsed: number;
+  remainingChars: number;
+  generationMs: number;
+  speedMode: SpeedMode;
+  speedLabel: string;
+  enhancedPrompt?: string | null;
 }
 
 export type PlanSwitchMode = 'end_of_period' | 'immediate';

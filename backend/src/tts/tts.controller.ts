@@ -108,6 +108,60 @@ export class SynthesizeDto {
   instruct?: string;
 
   @ApiPropertyOptional({
+    example: 'auto',
+    enum: [
+      'auto',
+      'neutral',
+      'happy',
+      'laughing',
+      'angry',
+      'sad',
+      'crying',
+      'excited',
+      'surprised',
+      'whisper',
+      'curious',
+    ],
+    description:
+      'Vocal emotion preset or "auto" to automatically detect emotion and behaviors from text',
+  })
+  @IsOptional()
+  @IsIn([
+    'auto',
+    'neutral',
+    'happy',
+    'laughing',
+    'angry',
+    'sad',
+    'crying',
+    'excited',
+    'surprised',
+    'whisper',
+    'curious',
+  ])
+  emotion?: string;
+
+  @ApiPropertyOptional({
+    example: true,
+    description: 'Enable automatic text-based emotion and paralinguistic behavior detection',
+  })
+  @IsOptional()
+  @IsBoolean()
+  autoEmotion?: boolean;
+
+  @ApiPropertyOptional({
+    example: 0.75,
+    minimum: 0,
+    maximum: 1,
+    description: 'Expressive prosody and acoustic coloring strength (0.0 to 1.0)',
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  emotionIntensity?: number;
+
+  @ApiPropertyOptional({
     description: 'Base64-encoded reference audio (or data:audio/...;base64,...) for OmniVoice voice cloning',
   })
   @IsOptional()
@@ -178,6 +232,12 @@ export class TtsController {
     return { languages: this.ttsService.getLanguages() };
   }
 
+  @Get('tts/emotions')
+  @ApiOperation({ summary: 'List supported TTS emotions and inline vocal behavior tags' })
+  getEmotions() {
+    return this.ttsService.getEmotions();
+  }
+
   @Post(['tts', 'v1/tts'])
   @UseGuards(FlexibleAuthGuard, PlanRateLimitGuard)
   @ApiBearerAuth()
@@ -211,6 +271,9 @@ export class TtsController {
         style: body.style,
         accent: body.accent,
         instruct: body.instruct,
+        emotion: body.emotion,
+        autoEmotion: body.autoEmotion,
+        emotionIntensity: body.emotionIntensity,
         refAudioBase64: body.refAudioBase64,
         refText: body.refText,
         filename: body.filename,

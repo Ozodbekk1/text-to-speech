@@ -1,8 +1,10 @@
 'use client';
 
 import * as React from 'react';
-import { Activity, Cpu, RefreshCw, Volume2 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Activity, Cpu, Music, RefreshCw, Volume2 } from 'lucide-react';
 import { useTtsHealth } from '@/hooks/use-tts-catalog';
+import { sfxApi } from '@/lib/api/sfx.api';
 import {
   ErrorBanner,
   PageLoadingSkeleton,
@@ -21,9 +23,15 @@ import { formatEngineLabel, formatEngineList } from '@/lib/utils/format';
 
 export default function AdminSystemPage() {
   const healthQuery = useTtsHealth(15_000);
+  const sfxHealthQuery = useQuery({
+    queryKey: ['sfx', 'health'],
+    queryFn: () => sfxApi.getHealth(),
+    refetchInterval: 15_000,
+  });
 
   if (healthQuery.isLoading) return <PageLoadingSkeleton />;
   const health = healthQuery.data;
+  const sfxHealth = sfxHealthQuery.data;
 
   return (
     <div className="space-y-6">
@@ -104,6 +112,38 @@ export default function AdminSystemPage() {
               )}
             </CardContent>
           </Card>
+
+          {sfxHealth && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Music aria-hidden="true" className="size-4 text-primary" />
+                  Sound FX &amp; Music Diffusion Models
+                </CardTitle>
+                <CardDescription>
+                  Status reported by <code>GET /sfx/health</code> ({sfxHealth.device.toUpperCase()}).
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-3 sm:grid-cols-2">
+                {sfxHealth.models.map((model) => (
+                  <div
+                    key={model.id}
+                    className="flex items-center justify-between rounded-xl border p-3 text-xs"
+                  >
+                    <div>
+                      <p className="font-semibold">{model.name}</p>
+                      <p className="font-mono text-[11px] text-muted-foreground">
+                        {model.repoId}
+                      </p>
+                    </div>
+                    <Badge variant={model.installed ? 'default' : 'outline'}>
+                      {model.installed ? 'Installed' : 'Pending HF_TOKEN'}
+                    </Badge>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
         </>
       )}
     </div>

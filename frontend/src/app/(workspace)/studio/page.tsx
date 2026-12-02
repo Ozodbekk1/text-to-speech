@@ -14,36 +14,20 @@ function StudioContent() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-primary">
-            Neural Synthesis
-          </p>
-          <h1 className="mt-1 font-display text-3xl font-bold tracking-tight">
+          <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
             Speech Studio
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Type or paste your script, pick a voice, and press{' '}
-            <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-xs">
-              Ctrl+Enter
-            </kbd>{' '}
-            to generate audio right away.
+            Natural auto-emotion speech from any text.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={studio.health?.ready ? 'default' : 'secondary'}>
-            {studio.health?.ready
-              ? `Ready · ${formatEngineList(studio.health.engines, ' + ')}`
-              : 'Engine Warming Up'}
-          </Badge>
-          {studio.rateLimit?.remaining !== null &&
-            studio.rateLimit?.limit !== null &&
-            studio.rateLimit && (
-              <Badge variant="outline">
-                RPM: {studio.rateLimit.remaining}/{studio.rateLimit.limit} left
-              </Badge>
-            )}
-        </div>
+        <Badge variant={studio.health?.ready ? 'secondary' : 'outline'}>
+          {studio.health?.ready
+            ? formatEngineList(studio.health.engines, ' + ')
+            : 'Warming up...'}
+        </Badge>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
@@ -52,6 +36,8 @@ function StudioContent() {
             text={studio.text}
             onTextChange={studio.setText}
             engine={studio.engine}
+            emotion={studio.emotion}
+            autoEmotion={studio.autoEmotion}
             maxChars={studio.maxChars}
             remainingChars={studio.remainingChars}
             usageRatio={studio.usageRatio}
@@ -69,6 +55,7 @@ function StudioContent() {
             onImportFile={studio.importTxtFile}
             onPaste={studio.pasteFromClipboard}
             onLoadSample={studio.loadSample}
+            onLoadExpressiveSample={studio.loadExpressiveSample}
             onGenerate={studio.generate}
           />
         </div>
@@ -90,6 +77,12 @@ function StudioContent() {
             speedMode={studio.speedMode}
             onSpeedModeChange={studio.setSpeedMode}
             maxAllowedSpeedMode={studio.maxAllowedSpeedMode}
+            emotion={studio.emotion}
+            onEmotionChange={studio.setEmotion}
+            autoEmotion={studio.autoEmotion}
+            onAutoEmotionChange={studio.setAutoEmotion}
+            emotionIntensity={studio.emotionIntensity}
+            onEmotionIntensityChange={studio.setEmotionIntensity}
             gender={studio.gender}
             onGenderChange={studio.setGender}
             age={studio.age}

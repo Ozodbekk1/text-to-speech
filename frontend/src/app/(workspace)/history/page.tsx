@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   formatDateTime,
+  formatEmotionLabel,
   formatNumber,
   maskModelLabels,
 } from '@/lib/utils/format';
@@ -120,6 +121,16 @@ export default function HistoryPage() {
                   <Badge variant="outline" className="font-mono text-[10px] uppercase">
                     {item.language}
                   </Badge>
+                  {item.emotion &&
+                    item.emotion !== 'neutral' &&
+                    item.language !== 'sfx' && (
+                      <Badge
+                        variant="outline"
+                        className="border-primary/30 bg-primary/8 text-[10px] text-primary"
+                      >
+                        {formatEmotionLabel(item.emotion)}
+                      </Badge>
+                    )}
                   <span>{item.speed}x</span>
                   <span>·</span>
                   <span>{formatNumber(item.charCount)} chars</span>

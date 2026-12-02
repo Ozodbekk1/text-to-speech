@@ -22,10 +22,24 @@ export type GenerationSource =
   | 'studio'
   | 'voice_design'
   | 'voice_cloning'
+  | 'sound_fx'
   | 'preview'
   | 'api';
 
 export type SpeedMode = 'standard' | 'fast' | 'turbo';
+
+export type TtsEmotion =
+  | 'auto'
+  | 'neutral'
+  | 'happy'
+  | 'laughing'
+  | 'angry'
+  | 'sad'
+  | 'crying'
+  | 'excited'
+  | 'surprised'
+  | 'whisper'
+  | 'curious';
 
 export interface SynthesizeOptions {
   engine?: 'omnivoice' | 'kokoro';
@@ -38,6 +52,9 @@ export interface SynthesizeOptions {
   style?: string;
   accent?: string;
   instruct?: string;
+  emotion?: TtsEmotion | string;
+  autoEmotion?: boolean;
+  emotionIntensity?: number;
   refAudioBase64?: string;
   refText?: string;
   filename?: string;
@@ -63,6 +80,9 @@ export interface SynthesizeResult {
   generationMs: number;
   speedMode: SpeedMode;
   speedLabel: string;
+  resolvedEmotion: string;
+  autoDetectedEmotion: boolean;
+  appliedTags: string[];
 }
 
 interface PendingRequest {
@@ -70,6 +90,9 @@ interface PendingRequest {
     outputPath: string;
     sampleRate: number;
     generationMs: number;
+    resolvedEmotion: string;
+    autoDetectedEmotion: boolean;
+    appliedTags: string[];
   }) => void;
   reject: (reason?: unknown) => void;
 }
@@ -83,6 +106,9 @@ interface QueuedSynthesisJob {
     outputPath: string;
     sampleRate: number;
     generationMs: number;
+    resolvedEmotion: string;
+    autoDetectedEmotion: boolean;
+    appliedTags: string[];
   }) => void;
   reject: (reason?: unknown) => void;
 }
@@ -201,6 +227,79 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
     ];
   }
 
+  getEmotions() {
+    return {
+      emotions: [
+        {
+          id: 'auto',
+          label: 'Auto-Detect (Smart)',
+          description: 'Automatically infers emotion, prosody, and vocal behaviors from your text.',
+        },
+        {
+          id: 'neutral',
+          label: 'Natural Studio',
+          description: 'Clean, balanced studio narration.',
+        },
+        {
+          id: 'happy',
+          label: 'Cheerful',
+          description: 'Warm, smiling, upbeat delivery.',
+        },
+        {
+          id: 'laughing',
+          label: 'Laughing',
+          description: 'Joyful laughter and playful inflection ([laughter]).',
+        },
+        {
+          id: 'angry',
+          label: 'Angry / Intense',
+          description: 'Assertive, sharp vocal intensity ([dissatisfaction-hnn]).',
+        },
+        {
+          id: 'sad',
+          label: 'Sad / Melancholic',
+          description: 'Subdued, reflective pace with gentle sighs ([sigh]).',
+        },
+        {
+          id: 'crying',
+          label: 'Tearful / Crying',
+          description: 'Fragile, emotional voice with sighing breath and subtle vocal tremor.',
+        },
+        {
+          id: 'excited',
+          label: 'Excited',
+          description: 'Energetic, enthusiastic delivery ([surprise-wa]).',
+        },
+        {
+          id: 'surprised',
+          label: 'Surprised / Shocked',
+          description: 'Startled gasp and elevated pitch ([surprise-ah]).',
+        },
+        {
+          id: 'whisper',
+          label: 'Whisper',
+          description: 'Soft, intimate whispered speech.',
+        },
+        {
+          id: 'curious',
+          label: 'Curious / Questioning',
+          description: 'Inquisitive conversational tone ([question-oh]).',
+        },
+      ],
+      behaviorTags: [
+        { tag: '[laughter]', label: 'Laugh', description: 'Natural chuckle / laughter' },
+        { tag: '[sigh]', label: 'Sigh', description: 'Emotional sigh or breathy exhale' },
+        { tag: '[dissatisfaction-hnn]', label: 'Angry Grunt', description: 'Frustrated / annoyed vocal sound' },
+        { tag: '[surprise-ah]', label: 'Gasp', description: 'Startled or shocked gasp' },
+        { tag: '[surprise-wa]', label: 'Wow!', description: 'Amazed / excited reaction' },
+        { tag: '[surprise-oh]', label: 'Oh!', description: 'Surprised realization' },
+        { tag: '[question-oh]', label: 'Questioning Oh?', description: 'Curious rising inflection' },
+        { tag: '[confirmation-en]', label: 'Mm-hmm', description: 'Affirmative vocal nod' },
+        { tag: '[pause]', label: 'Pause', description: 'Dramatic beat / breath pause' },
+      ],
+    };
+  }
+
   getAudioFilePath(filename: string): string {
     const safeName = path.basename(filename);
     const fullPath = path.join(this.audioDir, safeName);
@@ -235,7 +334,7 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
     const safeLimit = Math.min(100, Math.max(1, limit));
     const rows = this.dbService.connection
       .prepare(
-        `SELECT id, text_preview, char_count, tokens_used, voice, language, speed, filename, sample_rate, source, created_at
+        `SELECT id, text_preview, char_count, tokens_used, voice, language, speed, emotion, filename, sample_rate, source, created_at
          FROM tts_generations
          WHERE user_id = ? AND source != 'preview'
          ORDER BY created_at DESC
@@ -249,6 +348,7 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
       voice: string;
       language: string;
       speed: number;
+      emotion: string;
       filename: string;
       sample_rate: number;
       source: string;
@@ -268,6 +368,7 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
       voice: r.voice,
       language: r.language,
       speed: r.speed,
+      emotion: r.emotion || 'neutral',
       filename: r.filename,
       sampleRate: r.sample_rate,
       source: r.source,
@@ -406,6 +507,12 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
       style: options.style,
       accent: options.accent,
       instruct: options.instruct,
+      emotion: options.emotion ?? 'auto',
+      autoEmotion:
+        options.autoEmotion !== undefined
+          ? options.autoEmotion
+          : !options.isPreview,
+      emotionIntensity: options.emotionIntensity ?? 0.75,
       refAudioBase64: options.refAudioBase64,
       refText: options.refText,
       filename: options.filename,
@@ -452,8 +559,8 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
       db.prepare(
         `INSERT INTO tts_generations (
           id, user_id, api_key_id, text_preview, char_count, tokens_used,
-          voice, language, speed, filename, sample_rate, source, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          voice, language, speed, emotion, filename, sample_rate, source, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         generationId,
         auth.user.id,
@@ -464,6 +571,7 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
         voice,
         language,
         speed,
+        synth.resolvedEmotion,
         synth.filename,
         synth.sampleRate,
         source,
@@ -570,6 +678,9 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
     sampleRate: number;
     audioUrl: string;
     generationMs: number;
+    resolvedEmotion: string;
+    autoDetectedEmotion: boolean;
+    appliedTags: string[];
   }> {
     await this.ensureWorkerStarted();
 
@@ -588,6 +699,9 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
       outputPath: string;
       sampleRate: number;
       generationMs: number;
+      resolvedEmotion: string;
+      autoDetectedEmotion: boolean;
+      appliedTags: string[];
     }>((resolve, reject) => {
       const payloadJson = JSON.stringify({
         id,
@@ -605,6 +719,9 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
         style: options.style,
         accent: options.accent,
         instruct: options.instruct,
+        emotion: options.emotion ?? 'auto',
+        autoEmotion: options.autoEmotion ?? true,
+        emotionIntensity: options.emotionIntensity ?? 0.75,
         refAudioBase64: options.refAudioBase64,
         refText: options.refText,
       });
@@ -625,6 +742,9 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
       sampleRate: result.sampleRate,
       audioUrl: `/tts/audio/${encodeURIComponent(filename)}`,
       generationMs: result.generationMs || Math.max(1, Date.now() - startedAt),
+      resolvedEmotion: result.resolvedEmotion || 'neutral',
+      autoDetectedEmotion: Boolean(result.autoDetectedEmotion),
+      appliedTags: Array.isArray(result.appliedTags) ? result.appliedTags : [],
     };
   }
 
@@ -739,6 +859,11 @@ export class TtsService implements OnModuleInit, OnModuleDestroy {
               outputPath: msg.outputPath,
               sampleRate: msg.sampleRate ?? 24000,
               generationMs: Number(msg.generationMs ?? 0),
+              resolvedEmotion: String(msg.resolvedEmotion ?? 'neutral'),
+              autoDetectedEmotion: Boolean(msg.autoDetectedEmotion),
+              appliedTags: Array.isArray(msg.appliedTags)
+                ? msg.appliedTags.map(String)
+                : [],
             });
           } else {
             entry.reject(

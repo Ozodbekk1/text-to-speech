@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { AlertTriangle, Loader2, Sparkles } from 'lucide-react';
 import type { Language, SynthesizeResponse } from '@/lib/api/api.types';
 import { ErrorBanner } from '@/components/common/FeedbackBlocks';
+import { GenerateActionButton } from '@/components/audio/GenerateSpeechButton';
 import { WaveformPlayer } from '@/components/audio/WaveformPlayer';
+import { ExpressiveBehaviorToolbar } from '@/components/studio/ExpressiveBehaviorToolbar';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -94,7 +96,14 @@ export function VoiceDesignScriptCard({
             </Select>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-2">
+            <ExpressiveBehaviorToolbar
+              textareaId="vd-text"
+              text={text}
+              onTextChange={onTextChange}
+              resolvedEmotion={result?.resolvedEmotion}
+              appliedTags={result?.appliedTags}
+            />
             <Label htmlFor="vd-text">Script</Label>
             <Textarea
               id="vd-text"
@@ -131,9 +140,8 @@ export function VoiceDesignScriptCard({
 
           {error && <ErrorBanner title="Synthesis failed" message={error} />}
 
-          <Button
-            size="lg"
-            className="voiceone-gradient-cta w-full border-0 font-semibold"
+          <GenerateActionButton
+            isGenerating={generating}
             disabled={
               generating ||
               !text.trim() ||
@@ -141,20 +149,11 @@ export function VoiceDesignScriptCard({
               isOverRequestLimit ||
               isOverMonthlyQuota
             }
+            label="Generate Designed Voice"
+            generatingLabel="Designing Voice"
             onClick={onGenerate}
-          >
-            {generating ? (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                Generating Designed Voice...
-              </>
-            ) : (
-              <>
-                <Sparkles className="size-4" />
-                Generate Designed Voice
-              </>
-            )}
-          </Button>
+            className="w-full"
+          />
         </CardContent>
       </Card>
 
