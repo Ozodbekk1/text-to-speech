@@ -67,7 +67,6 @@ export const MODEL_LABELS = {
   kokoro: 'Voiceone Flash',
   omnivoice: 'Voiceone 2.3',
   audioldm: 'Voiceone FX',
-  stable_audio: 'Voiceone Music',
 } as const;
 
 export function formatEngineLabel(engine: string): string {
@@ -75,7 +74,6 @@ export function formatEngineLabel(engine: string): string {
   if (key === 'kokoro') return MODEL_LABELS.kokoro;
   if (key === 'omnivoice') return MODEL_LABELS.omnivoice;
   if (key === 'audioldm') return MODEL_LABELS.audioldm;
-  if (key === 'stable_audio') return MODEL_LABELS.stable_audio;
   return engine;
 }
 
@@ -112,9 +110,7 @@ export function maskModelLabels(text: string): string {
     .replace(/\bKokoro\b/gi, MODEL_LABELS.kokoro)
     .replace(/\bOmni\s*Voice\b/gi, MODEL_LABELS.omnivoice)
     .replace(/\bAudioLDM(?:-S-Full-v2|\s+v2)?\b/gi, MODEL_LABELS.audioldm)
-    .replace(/\bStable\s+Audio(?:\s+Open)?(?:\s+Small)?\b/gi, MODEL_LABELS.stable_audio)
-    .replace(/\baudioldm\b/gi, MODEL_LABELS.audioldm)
-    .replace(/\bstable_audio\b/gi, MODEL_LABELS.stable_audio);
+    .replace(/\baudioldm\b/gi, MODEL_LABELS.audioldm);
 }
 
 export interface TokenCostEstimate {

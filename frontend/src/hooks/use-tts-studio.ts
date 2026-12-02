@@ -155,6 +155,20 @@ export function useTtsStudio() {
   const [autoEmotion, setAutoEmotion] = React.useState(true);
   const [emotionIntensity, setEmotionIntensity] = React.useState(0.75);
 
+  // Sync initial autoEmotion preference from Settings (localStorage)
+  React.useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem('vf_studio_prefs');
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { autoEmotion?: boolean };
+      if (typeof parsed.autoEmotion === 'boolean') {
+        setAutoEmotion(parsed.autoEmotion);
+      }
+    } catch {
+      // Ignore malformed storage
+    }
+  }, []);
+
   const [gender, setGender] = React.useState<'female' | 'male'>('female');
   const [age, setAge] = React.useState<OmniVoiceAge>('young adult');
   const [pitch, setPitch] = React.useState<OmniVoicePitch>('moderate pitch');
@@ -292,7 +306,7 @@ export function useTtsStudio() {
   const handleTextChange = (nextText: string) => {
     setText(nextText);
     if (
-      /\[(laughter|sigh|dissatisfaction-hnn|surprise-ah|surprise-wa|surprise-oh|question-oh|confirmation-en)\]/i.test(
+      /\[(laugh|laughter|whisper|angry|sad|crying|excited|surprised|sigh|dissatisfaction-hnn|surprise-ah|surprise-wa|surprise-oh|question-oh|confirmation-en)\]/i.test(
         nextText,
       ) &&
       engine === 'kokoro' &&
@@ -388,13 +402,28 @@ export function useTtsStudio() {
         synth.resolvedEmotion && synth.resolvedEmotion !== 'neutral'
           ? ` · ${formatEmotionLabel(synth.resolvedEmotion)}`
           : '';
-      playTrack({
-        id: synth.id,
-        src: synth.audioUrl,
-        filename: synth.filename,
-        title: text.trim().slice(0, 72),
-        subtitle: `${formatEngineLabel(engine)} · ${language} · ${speed}x${emoTag}`,
-      });
+      let shouldAutoPlay = true;
+      try {
+        const raw = window.localStorage.getItem('vf_studio_prefs');
+        if (raw) {
+          const parsed = JSON.parse(raw) as { autoPlay?: boolean };
+          if (typeof parsed.autoPlay === 'boolean') {
+            shouldAutoPlay = parsed.autoPlay;
+          }
+        }
+      } catch {
+        // Default to auto-play
+      }
+
+      if (shouldAutoPlay) {
+        playTrack({
+          id: synth.id,
+          src: synth.audioUrl,
+          filename: synth.filename,
+          title: text.trim().slice(0, 72),
+          subtitle: `${formatEngineLabel(engine)} · ${language} · ${speed}x${emoTag}`,
+        });
+      }
 
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['billing', 'usage'] }),

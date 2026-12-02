@@ -2,9 +2,8 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowRight, AudioWaveform, Cpu, Globe2, Pause, Play } from 'lucide-react';
+import { ArrowRight, AudioWaveform, Pause, Play, Sparkles } from 'lucide-react';
 import type { Language, TtsHealth } from '@/lib/api/api.types';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
 export function LandingHero({
@@ -33,7 +32,7 @@ export function LandingHero({
 
   return (
     <section className="relative flex min-h-[calc(100dvh-4rem)] w-full items-center overflow-hidden border-b border-border/60 bg-[#020814] text-white">
-      {/* Fullscreen responsive Voiceone ambient background video */}
+      {/* Ambient Voiceone background video */}
       <video
         ref={videoRef}
         autoPlay
@@ -42,107 +41,103 @@ export function LandingHero({
         playsInline
         poster="/voiceone-logo.jpg"
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 h-full w-full min-h-full min-w-full object-cover object-center opacity-65"
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-55"
       >
         <source src="/voiceone-intro.mp4" type="video/mp4" />
       </video>
 
-      {/* Readability overlay scrim */}
+      {/* Layered cinematic scrims for crisp contrast */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#020814]/82 via-[#031224]/58 to-[#020814]/84"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(65%_55%_at_50%_38%,rgba(6,182,212,0.16),rgba(2,8,20,0.72)_62%,rgba(2,8,20,0.94)_100%)]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-background/85 to-transparent"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-background via-background/60 to-transparent"
       />
 
-      <div className="relative z-10 mx-auto flex w-full max-w-4xl flex-col items-center px-4 py-16 text-center sm:px-6 lg:px-8 lg:py-24">
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <Badge
-            variant="secondary"
-            className="border border-cyan-400/30 bg-cyan-500/15 text-cyan-200"
-          >
-            <Cpu className="size-3" />
-            Voiceone · AI Voice Studio
-          </Badge>
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            onClick={toggleBackgroundVideo}
-            className="text-zinc-300 hover:bg-white/10 hover:text-white"
-            aria-label={
-              videoPaused ? 'Play background video' : 'Pause background video'
-            }
-          >
-            {videoPaused ? (
-              <>
-                <Play className="size-3" />
-                Play Video
-              </>
-            ) : (
-              <>
-                <Pause className="size-3" />
-                Pause Video
-              </>
-            )}
-          </Button>
+      {/* Discreet corner video toggle */}
+      <button
+        type="button"
+        onClick={toggleBackgroundVideo}
+        aria-label={
+          videoPaused ? 'Play background video' : 'Pause background video'
+        }
+        className="absolute bottom-5 right-5 z-20 inline-flex size-9 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white/75 backdrop-blur-md transition-colors hover:border-white/30 hover:bg-black/60 hover:text-white"
+      >
+        {videoPaused ? (
+          <Play className="size-3.5 fill-current" />
+        ) : (
+          <Pause className="size-3.5" />
+        )}
+      </button>
+
+      <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-col items-center px-4 py-20 text-center sm:px-6 lg:px-8 lg:py-28">
+        {/* Eyebrow pill */}
+        <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-4 py-1.5 text-xs font-medium text-cyan-200 backdrop-blur-md">
+          <Sparkles className="size-3.5 text-cyan-300" />
+          <span>Auto-Emotion Speech · Sound FX · Voice Cloning</span>
         </div>
 
-        <h1 className="mt-6 font-display text-4xl font-bold tracking-tight text-white sm:text-6xl lg:text-7xl">
-          Give your words a{' '}
-          <span className="bg-gradient-to-r from-cyan-400 to-emerald-400 bg-clip-text text-transparent">
-            Voiceone
-          </span>{' '}
-          sound.
+        {/* Hero Headline */}
+        <h1 className="mt-7 max-w-4xl font-display text-4xl font-bold leading-[1.04] tracking-[-0.035em] text-white sm:text-6xl lg:text-[4.65rem]">
+          Studio-grade AI voices that{' '}
+          <span className="bg-gradient-to-r from-cyan-300 via-teal-300 to-emerald-300 bg-clip-text text-transparent">
+            feel truly human
+          </span>
         </h1>
 
-        <p className="mt-6 max-w-2xl text-base leading-relaxed text-zinc-200 sm:text-lg">
-          Generate lifelike narration, design custom vocal identities, clone permitted voices, and ship speech APIs — powered by Voiceone 2.3 and Voiceone Flash in 24 kHz WAV clarity.
+        <p className="mt-6 max-w-2xl text-base leading-relaxed text-zinc-300 sm:text-lg">
+          Turn any script into expressive, auto-emotion speech, design custom vocal identities, or craft cinematic soundscapes — all in uncompressed 24 kHz studio clarity.
         </p>
 
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+        {/* Focused 2-CTA hierarchy */}
+        <div className="mt-9 flex flex-wrap items-center justify-center gap-3.5">
           <Button
             size="lg"
-            className="voiceone-gradient-cta border-0 font-semibold"
+            className="voiceone-gradient-cta h-12 rounded-xl border-0 px-7 text-sm font-semibold shadow-xl"
             render={<Link href="/register" />}
           >
-            Start Free Studio
+            Start Creating Free
             <ArrowRight className="size-4" />
           </Button>
           <Button
             variant="outline"
             size="lg"
-            className="border-white/25 bg-white/10 text-white backdrop-blur-sm hover:bg-white/20 hover:text-white"
+            className="h-12 rounded-xl border-white/20 bg-white/8 px-7 text-sm font-medium text-white backdrop-blur-md hover:border-white/35 hover:bg-white/15 hover:text-white"
             render={<a href="#samples" />}
           >
             <AudioWaveform className="size-4 text-cyan-300" />
-            Listen to Samples
-          </Button>
-          <Button
-            variant="ghost"
-            size="lg"
-            className="text-zinc-200 hover:bg-white/10 hover:text-white"
-            render={<Link href="/pricing" />}
-          >
-            Pricing &amp; Estimator
+            Hear Live Samples
           </Button>
         </div>
 
-        <div className="mt-10 flex flex-wrap items-center justify-center gap-6 text-xs text-zinc-200 sm:text-sm">
-          <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/30 px-3.5 py-1.5 backdrop-blur-md">
-            <AudioWaveform className="size-4 text-cyan-400" />
-            {voicesCount || 54} Preset Voices
-          </span>
-          <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/30 px-3.5 py-1.5 backdrop-blur-md">
-            <Globe2 className="size-4 text-emerald-400" />
-            {languages.length || 12}+ Languages
-          </span>
-          <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/30 px-3.5 py-1.5 backdrop-blur-md">
-            <Cpu className="size-4 text-cyan-400" />
-            {health?.ready ? `Live (${health.device.toUpperCase()})` : '24 kHz WAV'}
-          </span>
+        {/* Refined architectural stats bar */}
+        <div className="mt-14 grid w-full max-w-2xl grid-cols-3 divide-x divide-white/12 rounded-2xl border border-white/12 bg-black/35 px-2 py-4 backdrop-blur-md">
+          <div className="px-3">
+            <p className="font-display text-xl font-bold text-white sm:text-2xl">
+              {voicesCount || 54}+
+            </p>
+            <p className="mt-0.5 text-[11px] text-zinc-400 sm:text-xs">
+              Studio Voices
+            </p>
+          </div>
+          <div className="px-3">
+            <p className="font-display text-xl font-bold text-white sm:text-2xl">
+              {languages.length || 12}+
+            </p>
+            <p className="mt-0.5 text-[11px] text-zinc-400 sm:text-xs">
+              Global Languages
+            </p>
+          </div>
+          <div className="px-3">
+            <p className="font-display text-xl font-bold text-white sm:text-2xl">
+              {health?.ready ? '24 kHz' : '24 kHz'}
+            </p>
+            <p className="mt-0.5 text-[11px] text-zinc-400 sm:text-xs">
+              Uncompressed WAV
+            </p>
+          </div>
         </div>
       </div>
     </section>

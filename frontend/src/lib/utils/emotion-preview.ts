@@ -66,50 +66,61 @@ export const EMOTION_OPTIONS: EmotionChoice[] = [
 
 export interface BehaviorChip {
   tag: string;
+  openTag: string;
+  closeTag: string;
   label: string;
   title: string;
 }
 
 export const BEHAVIOR_CHIPS: BehaviorChip[] = [
   {
-    tag: '[laughter]',
+    tag: 'laugh',
+    openTag: '[laugh]',
+    closeTag: '[/laugh]',
     label: 'Laugh',
-    title: 'Insert natural laughter [laughter]',
+    title: 'Wrap selected words with [laugh]...[/laugh]',
   },
   {
-    tag: '[dissatisfaction-hnn]',
-    label: 'Angry Grunt',
-    title: 'Insert frustrated / angry vocalization [dissatisfaction-hnn]',
+    tag: 'whisper',
+    openTag: '[whisper]',
+    closeTag: '[/whisper]',
+    label: 'Whisper',
+    title: 'Wrap selected words with [whisper]...[/whisper]',
   },
   {
-    tag: '[sigh]',
-    label: 'Sigh / Sob',
-    title: 'Insert emotional sigh or breath [sigh]',
+    tag: 'excited',
+    openTag: '[excited]',
+    closeTag: '[/excited]',
+    label: 'Excited',
+    title: 'Wrap selected words with [excited]...[/excited]',
   },
   {
-    tag: '[surprise-ah]',
-    label: 'Gasp!',
-    title: 'Insert startled gasp [surprise-ah]',
+    tag: 'angry',
+    openTag: '[angry]',
+    closeTag: '[/angry]',
+    label: 'Angry',
+    title: 'Wrap selected words with [angry]...[/angry]',
   },
   {
-    tag: '[surprise-wa]',
-    label: 'Wow!',
-    title: 'Insert amazed reaction [surprise-wa]',
+    tag: 'sad',
+    openTag: '[sad]',
+    closeTag: '[/sad]',
+    label: 'Sad',
+    title: 'Wrap selected words with [sad]...[/sad]',
   },
   {
-    tag: '[question-oh]',
-    label: 'Oh?',
-    title: 'Insert questioning inflection [question-oh]',
+    tag: 'surprised',
+    openTag: '[surprised]',
+    closeTag: '[/surprised]',
+    label: 'Surprised',
+    title: 'Wrap selected words with [surprised]...[/surprised]',
   },
   {
-    tag: '[confirmation-en]',
-    label: 'Mm-hmm',
-    title: 'Insert affirmative nod [confirmation-en]',
-  },
-  {
-    tag: '[pause]',
-    label: 'Pause',
-    title: 'Insert natural dramatic pause [pause]',
+    tag: 'sigh',
+    openTag: '[sigh]',
+    closeTag: '[/sigh]',
+    label: 'Sigh',
+    title: 'Wrap selected words with [sigh]...[/sigh]',
   },
 ];
 

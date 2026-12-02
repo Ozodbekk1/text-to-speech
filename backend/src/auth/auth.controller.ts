@@ -1,14 +1,23 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  Patch,
   Post,
   Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { GoogleCallbackDto, LoginDto, RegisterDto } from './auth.dto';
+import {
+  ChangePasswordDto,
+  DeleteAccountDto,
+  GoogleCallbackDto,
+  LoginDto,
+  RegisterDto,
+  UpdateProfileDto,
+} from './auth.dto';
 import { JwtAuthGuard, type RequestWithAuth } from './auth.guard';
 import { AuthService } from './auth.service';
 
@@ -71,5 +80,29 @@ export class AuthController {
         features: JSON.parse(req.auth!.plan.features_json),
       },
     };
+  }
+
+  @Patch('profile')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Update current user profile (name and avatar URL)' })
+  updateProfile(@Req() req: RequestWithAuth, @Body() dto: UpdateProfileDto) {
+    return this.authService.updateProfile(req.auth!.user.id, dto);
+  }
+
+  @Post('change-password')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Change or set password for the current user' })
+  changePassword(@Req() req: RequestWithAuth, @Body() dto: ChangePasswordDto) {
+    return this.authService.changePassword(req.auth!.user.id, dto);
+  }
+
+  @Delete('account')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Permanently delete the current user account' })
+  deleteAccount(@Req() req: RequestWithAuth, @Body() dto: DeleteAccountDto) {
+    return this.authService.deleteAccount(req.auth!.user.id, dto);
   }
 }

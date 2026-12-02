@@ -17,7 +17,7 @@ import type { AuthenticatedContext } from '../auth/auth.service';
 import { DatabaseService } from '../database/database.service';
 import type { SpeedMode } from '../tts/tts.service';
 
-export type SfxEngine = 'audioldm' | 'stable_audio';
+export type SfxEngine = 'audioldm';
 
 export interface SfxModelInfo {
   id: SfxEngine;
@@ -81,7 +81,6 @@ export class SfxService implements OnModuleInit, OnModuleDestroy {
   private readonly backendRoot: string;
   private readonly audioDir: string;
   private readonly workerScript: string;
-  private readonly downloadScript: string;
   private readonly pythonBin: string;
 
   private worker: ChildProcessWithoutNullStreams | null = null;
@@ -90,7 +89,6 @@ export class SfxService implements OnModuleInit, OnModuleDestroy {
   private device = 'cpu';
   private availableEngines: SfxEngine[] = [];
   private models: SfxModelInfo[] = [];
-  private downloadingModel: string | null = null;
   private readonly pending = new Map<string, PendingSfxRequest>();
   private readonly jobQueue: QueuedSfxJob[] = [];
   private activeJobId: string | null = null;
@@ -106,11 +104,6 @@ export class SfxService implements OnModuleInit, OnModuleDestroy {
       : path.resolve(this.backendRoot, '..', 'audio');
 
     this.workerScript = path.join(this.backendRoot, 'python', 'sfx_worker.py');
-    this.downloadScript = path.join(
-      this.backendRoot,
-      'python',
-      'download_models.py',
-    );
 
     const audioVenvPython =
       process.platform === 'win32'
@@ -153,26 +146,6 @@ export class SfxService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private hasHfTokenConfigured(): boolean {
-    if (process.env.HF_TOKEN?.trim() || process.env.HUGGING_FACE_HUB_TOKEN?.trim()) {
-      return true;
-    }
-    const envPath = path.join(this.backendRoot, '.env');
-    if (!fs.existsSync(envPath)) return false;
-    const raw = fs.readFileSync(envPath, 'utf-8');
-    return raw.split(/\r?\n/).some((line) => {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) {
-        return false;
-      }
-      const [k, v] = trimmed.split('=', 2);
-      return (
-        (k.trim() === 'HF_TOKEN' || k.trim() === 'HUGGING_FACE_HUB_TOKEN') &&
-        Boolean(v.trim())
-      );
-    });
-  }
-
   private refreshDiskModelSnapshot() {
     const audioldmDir = path.join(
       this.backendRoot,
@@ -183,25 +156,12 @@ export class SfxService implements OnModuleInit, OnModuleDestroy {
       path.join(audioldmDir, 'model_index.json'),
     );
 
-    const stableDir = path.join(
-      this.backendRoot,
-      'models',
-      'stable-audio-open-small',
-    );
-    const stableReady =
-      fs.existsSync(path.join(stableDir, 'model_config.json')) &&
-      (fs.existsSync(path.join(stableDir, 'model.safetensors')) ||
-        fs.existsSync(path.join(stableDir, 'model.ckpt')));
-
-    this.availableEngines = [
-      ...(audioldmReady ? (['audioldm'] as const) : []),
-      ...(stableReady ? (['stable_audio'] as const) : []),
-    ];
+    this.availableEngines = audioldmReady ? ['audioldm'] : [];
 
     this.models = [
       {
         id: 'audioldm',
-        name: 'AudioLDM-S-Full-v2',
+        name: 'Voiceone FX',
         repoId: 'cvssp/audioldm-s-full-v2',
         installed: audioldmReady,
         gated: false,
@@ -211,21 +171,7 @@ export class SfxService implements OnModuleInit, OnModuleDestroy {
         maxDurationSec: 15.0,
         defaultDurationSec: 5.0,
         description:
-          'Realistic sound effects, foley, nature ambience, footsteps, weather, and musical textures.',
-      },
-      {
-        id: 'stable_audio',
-        name: 'Stable Audio Open Small',
-        repoId: 'stabilityai/stable-audio-open-small',
-        installed: stableReady,
-        gated: true,
-        sampleRate: 44100,
-        channels: 2,
-        minDurationSec: 1.0,
-        maxDurationSec: 11.0,
-        defaultDurationSec: 6.0,
-        description:
-          '44.1 kHz stereo musical loops, drum beats, synths, instruments, and crisp studio SFX (up to 11s).',
+          'Realistic sound effects, foley, nature ambience, footsteps, and weather.',
       },
     ];
   }
@@ -238,8 +184,6 @@ export class SfxService implements OnModuleInit, OnModuleDestroy {
       device: this.device,
       engines: this.availableEngines,
       models: this.models,
-      hfTokenConfigured: this.hasHfTokenConfigured(),
-      downloadingModel: this.downloadingModel,
     };
   }
 
@@ -301,41 +245,29 @@ export class SfxService implements OnModuleInit, OnModuleDestroy {
           durationSec: 4,
         },
         {
-          id: 'lofi_piano',
-          category: 'Music & Loops',
-          title: 'Warm Lo-Fi Piano Loop',
+          id: 'coffee_shop',
+          category: 'UI & Everyday',
+          title: 'Cozy Coffee Shop',
           prompt:
-            '90 BPM warm chill lo-fi Rhodes electric piano chord progression with soft vinyl texture',
-          recommendedEngine: 'stable_audio' as SfxEngine,
-          durationSec: 8,
-        },
-        {
-          id: 'tech_house_drums',
-          category: 'Music & Loops',
-          title: '128 BPM Tech House Beat',
-          prompt:
-            '128 BPM punchy tech house drum loop with crisp hi-hats and tight kick, stereo',
-          recommendedEngine: 'stable_audio' as SfxEngine,
-          durationSec: 8,
-        },
-        {
-          id: 'acoustic_guitar',
-          category: 'Music & Loops',
-          title: 'Acoustic Guitar Melody',
-          prompt:
-            'Warm fingerstyle acoustic guitar melody, intimate studio recording, clean reverb',
+            'Warm coffee shop interior ambience with soft background chatter, ceramic cups clinking, and gentle espresso steam',
           recommendedEngine: 'audioldm' as SfxEngine,
-          durationSec: 7,
+          durationSec: 8,
+        },
+        {
+          id: 'door_creak_slam',
+          category: 'Cinematic & Foley',
+          title: 'Heavy Wooden Door',
+          prompt:
+            'Old heavy wooden door slowly creaking open and closing solidly in a quiet hallway, crisp foley recording',
+          recommendedEngine: 'audioldm' as SfxEngine,
+          durationSec: 5,
         },
       ],
     };
   }
 
-  calculateTokenCost(engine: SfxEngine, durationSec: number): number {
-    const clamped = Math.max(1, Math.min(15, durationSec));
-    if (engine === 'stable_audio') {
-      return Math.max(160, Math.round(clamped * 60));
-    }
+  calculateTokenCost(_engine: SfxEngine, durationSec: number): number {
+    const clamped = Math.max(2, Math.min(15, durationSec));
     return Math.max(120, Math.round(clamped * 45));
   }
 
@@ -392,9 +324,7 @@ export class SfxService implements OnModuleInit, OnModuleDestroy {
     }
     if (!modelMeta.installed) {
       throw new BadRequestException(
-        engine === 'stable_audio'
-          ? 'Stable Audio Open Small is not downloaded yet. Connect your Hugging Face token (HF_TOKEN) in Sound Studio to download it.'
-          : 'AudioLDM-S-Full-v2 is not downloaded yet.',
+        'Voiceone FX model weights are not installed locally yet.',
       );
     }
 
@@ -528,128 +458,6 @@ export class SfxService implements OnModuleInit, OnModuleDestroy {
       speedLabel: speedProfile.label,
       enhancedPrompt: workerRes.enhancedPrompt ?? null,
     };
-  }
-
-  async downloadModel(params: {
-    model: 'audioldm' | 'stable_audio' | 'all';
-    hfToken?: string;
-    saveToken?: boolean;
-    isAdmin: boolean;
-  }) {
-    if (this.downloadingModel) {
-      throw new BadRequestException(
-        `Another model download (${this.downloadingModel}) is currently in progress.`,
-      );
-    }
-
-    const cleanedToken = params.hfToken?.trim();
-    if (cleanedToken && !/^hf_[A-Za-z0-9]{10,160}$/.test(cleanedToken)) {
-      throw new BadRequestException(
-        'Invalid Hugging Face token format. Expected a token starting with "hf_".',
-      );
-    }
-
-    if (cleanedToken && params.saveToken && params.isAdmin) {
-      this.persistHfTokenToEnv(cleanedToken);
-    }
-
-    const cliModelArg =
-      params.model === 'stable_audio'
-        ? 'stable-audio'
-        : params.model === 'audioldm'
-          ? 'audioldm'
-          : 'all';
-
-    this.downloadingModel = params.model;
-    try {
-      const args = [this.downloadScript, '--model', cliModelArg, '--json'];
-      if (cleanedToken) {
-        args.push('--token', cleanedToken);
-      }
-
-      const rawOut = await new Promise<string>((resolve, reject) => {
-        const child = spawn(this.pythonBin, args, {
-          cwd: this.backendRoot,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        let stdout = '';
-        let stderr = '';
-        child.stdout.on('data', (chunk: Buffer) => {
-          stdout += chunk.toString();
-        });
-        child.stderr.on('data', (chunk: Buffer) => {
-          const txt = chunk.toString().trim();
-          stderr += txt + '\n';
-          if (txt) {
-            this.logger.log(`[download_models] ${txt}`);
-          }
-        });
-        child.on('error', reject);
-        child.on('close', () => {
-          if (stdout.trim()) {
-            resolve(stdout.trim());
-          } else {
-            reject(
-              new InternalServerErrorException(
-                stderr.trim() || 'Model download failed.',
-              ),
-            );
-          }
-        });
-      });
-
-      const lastLine = rawOut.split(/\r?\n/).pop() ?? '{}';
-      const parsed = JSON.parse(lastLine) as {
-        results?: Array<{
-          model: string;
-          repoId: string;
-          ok: boolean;
-          gated?: boolean;
-          error?: string;
-        }>;
-      };
-      const results = parsed.results ?? [];
-      const failed = results.find((r) => !r.ok);
-      if (failed) {
-        throw new BadRequestException(
-          failed.error || `Failed to download ${failed.repoId}.`,
-        );
-      }
-
-      this.refreshDiskModelSnapshot();
-      if (this.isReady && this.worker && !this.worker.killed) {
-        await this.runWorkerJob({ action: 'status' }, 0).catch(() => null);
-      }
-
-      return {
-        message: 'Model downloaded and ready for generation.',
-        results,
-        status: this.getStatus(),
-      };
-    } finally {
-      this.downloadingModel = null;
-    }
-  }
-
-  private persistHfTokenToEnv(token: string) {
-    const envPath = path.join(this.backendRoot, '.env');
-    let lines: string[] = [];
-    if (fs.existsSync(envPath)) {
-      lines = fs.readFileSync(envPath, 'utf-8').split(/\r?\n/);
-    }
-    let replaced = false;
-    const updated = lines.map((line) => {
-      if (/^\s*HF_TOKEN\s*=/.test(line)) {
-        replaced = true;
-        return `HF_TOKEN=${token}`;
-      }
-      return line;
-    });
-    if (!replaced) {
-      updated.push(`HF_TOKEN=${token}`);
-    }
-    fs.writeFileSync(envPath, updated.join('\n'), 'utf-8');
-    process.env.HF_TOKEN = token;
   }
 
   private buildSafeFilename(requested?: string): string {

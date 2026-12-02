@@ -53,7 +53,7 @@ const NAV_GROUPS = [
     items: [
       { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { href: '/studio', label: 'Speech Studio', icon: AudioWaveform },
-      { href: '/sound-effects', label: 'Sound FX & Music', icon: Music },
+      { href: '/sound-effects', label: 'Sound FX', icon: Music },
       { href: '/voice-design', label: 'Voice Design', icon: Sliders },
       { href: '/voice-cloning', label: 'Voice Cloning', icon: Mic },
     ],

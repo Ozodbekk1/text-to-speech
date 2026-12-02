@@ -9,7 +9,12 @@ import traceback
 
 import soundfile as sf
 import torch
-from emotion_engine import apply_emotional_dsp, build_emotion_plan
+from emotion_engine import (
+    apply_emotional_dsp,
+    build_emotion_plan,
+    parse_emotion_spans,
+    stitch_audio_segments,
+)
 from kokoro_onnx import Kokoro
 from omnivoice import OmniVoice
 from omnivoice.models.omnivoice import OmniVoiceGenerationConfig
@@ -278,16 +283,79 @@ def decode_ref_audio_to_temp(raw_b64: str) -> str:
             ext = ".mp3"
         elif "ogg" in mime_sub:
             ext = ".ogg"
-        elif "mp4" in mime_sub or "m4a" in mime_sub:
+        elif "mp4" in mime_sub or "m4a" in mime_sub or "aac" in mime_sub:
             ext = ".m4a"
         elif "webm" in mime_sub:
             ext = ".webm"
 
     audio_bytes = base64.b64decode(payload)
     fd, temp_path = tempfile.mkstemp(prefix="omnivoice_ref_", suffix=ext)
-    with os.fdopen(fd, "wb") as f:
-        f.write(audio_bytes)
-    return temp_path
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(audio_bytes)
+    except Exception:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+        raise
+
+    # Verify soundfile can read it directly; if not (e.g. .m4a/.mp3/.webm via direct API), transcode to WAV
+    try:
+        sf.info(temp_path)
+        return temp_path
+    except Exception:
+        wav_fd, wav_path = tempfile.mkstemp(prefix="omnivoice_ref_", suffix=".wav")
+        os.close(wav_fd)
+        converted = False
+
+        # Fallback 1: PyAV (handles m4a/mp3/webm/aac natively without system ffmpeg)
+        try:
+            import av  # type: ignore
+
+            container = av.open(temp_path)
+            resampler = av.audio.resampler.AudioResampler(
+                format="fltp", layout="mono", rate=24000
+            )
+            chunks = []
+            for frame in container.decode(audio=0):
+                for resampled in resampler.resample(frame):
+                    chunks.append(resampled.to_ndarray().reshape(-1))
+            container.close()
+            if chunks:
+                import numpy as np
+
+                audio_np = np.concatenate(chunks).astype(np.float32)
+                sf.write(wav_path, audio_np, 24000)
+                converted = True
+        except Exception:
+            pass
+
+        # Fallback 2: torchaudio
+        if not converted:
+            try:
+                import torchaudio  # type: ignore
+
+                waveform, orig_sr = torchaudio.load(temp_path)
+                mono = waveform.mean(dim=0).numpy()
+                sf.write(wav_path, mono, int(orig_sr))
+                converted = True
+            except Exception:
+                pass
+
+        try:
+            os.remove(temp_path)
+        except OSError:
+            pass
+
+        if converted:
+            return wav_path
+
+        try:
+            os.remove(wav_path)
+        except OSError:
+            pass
+        raise ValueError(
+            f"Unsupported audio format ({ext}). Please upload WAV, MP3, OGG, or M4A from the Studio."
+        )
 
 
 def main() -> None:
@@ -351,25 +419,22 @@ def main() -> None:
                 else 0.75
             )
 
-            emo_plan = build_emotion_plan(
-                raw_text=text,
-                engine=engine,
-                requested_emotion=requested_emotion,
-                auto_emotion=auto_emotion,
-                emotion_intensity=emotion_intensity,
-                user_pitch=req.get("pitch"),
-                user_style=req.get("style"),
-            )
+            # Parse paired [emotion]...[/emotion] spans so only wrapped words get that behavior
+            spans = parse_emotion_spans(text)
+            has_explicit_spans = any(s.emotion is not None for s in spans)
 
             base_speed = float(req.get("speed") if req.get("speed") is not None else 1.0)
-            effective_speed = max(
-                0.5, min(2.0, round(base_speed * emo_plan.speed_multiplier, 3))
-            )
+            rendered_chunks: list = []
+            applied_tags: list[str] = []
+            primary_emotion = "neutral"
+            auto_detected_any = False
 
+            # Resolve shared engine settings once
+            kokoro_lang = "en-us" if raw_lang == "auto" else raw_lang
+            kokoro_voice = "af_heart"
             if engine == "kokoro":
                 if kokoro_model is None:
                     raise RuntimeError("Kokoro ONNX model is not available.")
-                lang = "en-us" if raw_lang == "auto" else raw_lang
                 req_voice = req.get("voice")
                 if (
                     not req_voice
@@ -378,55 +443,21 @@ def main() -> None:
                 ):
                     req_gender = (req.get("gender") or "female").strip().lower()
                     gender_key = "male" if req_gender == "male" else "female"
-                    voice = KOKORO_DEFAULT_VOICE_BY_LANG.get(lang, {}).get(
+                    kokoro_voice = KOKORO_DEFAULT_VOICE_BY_LANG.get(kokoro_lang, {}).get(
                         gender_key, "af_heart"
                     )
                 else:
-                    voice = str(req_voice).strip()
-                spoken_text = normalize_spoken_text(emo_plan.processed_text, lang)
-                samples, sample_rate = kokoro_model.create(
-                    spoken_text, voice=voice, speed=effective_speed, lang=lang
-                )
-                samples = apply_emotional_dsp(
-                    samples,
-                    int(sample_rate),
-                    emo_plan.resolved_emotion,
-                    emotion_intensity,
-                )
-                sf.write(output_path, samples, sample_rate)
-                sr = int(sample_rate)
+                    kokoro_voice = str(req_voice).strip()
+                sr = 24000
             else:
-                lang = resolve_omnivoice_lang(req.get("language"))
-                spoken_text = (
-                    normalize_spoken_text(
-                        emo_plan.processed_text, req.get("language") or lang
-                    )
-                    if lang
-                    else emo_plan.processed_text
-                )
-                gen_kwargs: dict = {"text": spoken_text}
-                if lang:
-                    gen_kwargs["language"] = lang
-
+                sr = 24000
+                omni_lang = resolve_omnivoice_lang(req.get("language"))
                 ref_b64 = req.get("refAudioBase64")
                 if isinstance(ref_b64, str) and ref_b64.strip():
                     temp_ref_path = decode_ref_audio_to_temp(ref_b64)
-                    gen_kwargs["ref_audio"] = temp_ref_path
-                    if req.get("refText") and str(req["refText"]).strip():
-                        gen_kwargs["ref_text"] = str(req["refText"]).strip()
-                else:
-                    instruct, _ = sanitize_omnivoice_instruct(
-                        req,
-                        pitch_override=emo_plan.pitch_override,
-                        whisper_override=emo_plan.whisper_override,
-                    )
-                    if instruct:
-                        gen_kwargs["instruct"] = instruct
-
-                gen_kwargs["speed"] = effective_speed
 
                 if req.get("numStep") is not None:
-                    steps = int(req["numStep"])
+                    steps = max(4, min(64, int(req["numStep"])))
                 elif device == "cpu":
                     if speed_mode == "turbo":
                         steps = 8
@@ -437,28 +468,110 @@ def main() -> None:
                 else:
                     steps = 32
 
-                gen_kwargs["generation_config"] = OmniVoiceGenerationConfig(
-                    num_step=steps,
-                    guidance_scale=emo_plan.guidance_scale,
-                    class_temperature=emo_plan.class_temperature,
-                    position_temperature=emo_plan.position_temperature,
+            for span in spans:
+                span_req_emo = span.emotion if span.emotion is not None else requested_emotion
+                span_auto = False if span.emotion is not None else auto_emotion
+                chunk_input = span.text
+                if (
+                    span.emotion is not None
+                    and span.vocal_prefix
+                    and engine == "omnivoice"
+                    and span.vocal_prefix not in chunk_input
+                ):
+                    chunk_input = f"{span.vocal_prefix} {chunk_input}"
+
+                chunk_plan = build_emotion_plan(
+                    raw_text=chunk_input,
+                    engine=engine,
+                    requested_emotion=span_req_emo,
+                    auto_emotion=span_auto,
+                    emotion_intensity=emotion_intensity,
+                    user_pitch=req.get("pitch"),
+                    user_style=req.get("style"),
                 )
 
-                with torch.inference_mode():
-                    audio_output = omnivoice_model.generate(**gen_kwargs)
+                if span.tag_name:
+                    applied_tags.append(span.tag_name)
+                applied_tags.extend(chunk_plan.applied_tags)
+                if primary_emotion == "neutral" and chunk_plan.resolved_emotion != "neutral":
+                    primary_emotion = chunk_plan.resolved_emotion
+                if chunk_plan.auto_detected:
+                    auto_detected_any = True
 
-                audio_array = audio_output[0]
-                if hasattr(audio_array, "cpu"):
-                    audio_array = audio_array.cpu().numpy()
-                audio_array = apply_emotional_dsp(
-                    audio_array,
-                    24000,
-                    emo_plan.resolved_emotion,
-                    emotion_intensity,
+                effective_speed = max(
+                    0.5, min(2.0, round(base_speed * chunk_plan.speed_multiplier, 3))
                 )
-                sf.write(output_path, audio_array, 24000)
-                sr = 24000
 
+                if engine == "kokoro":
+                    spoken_text = normalize_spoken_text(chunk_plan.processed_text, kokoro_lang)
+                    if not spoken_text.strip():
+                        continue
+                    samples, sample_rate = kokoro_model.create(
+                        spoken_text, voice=kokoro_voice, speed=effective_speed, lang=kokoro_lang
+                    )
+                    sr = int(sample_rate)
+                    samples = apply_emotional_dsp(
+                        samples, sr, chunk_plan.resolved_emotion, emotion_intensity
+                    )
+                    rendered_chunks.append(samples)
+                else:
+                    spoken_text = (
+                        normalize_spoken_text(
+                            chunk_plan.processed_text, req.get("language") or omni_lang
+                        )
+                        if omni_lang
+                        else chunk_plan.processed_text
+                    )
+                    if not spoken_text.strip():
+                        continue
+                    gen_kwargs: dict = {"text": spoken_text}
+                    if omni_lang:
+                        gen_kwargs["language"] = omni_lang
+
+                    if temp_ref_path:
+                        gen_kwargs["ref_audio"] = temp_ref_path
+                        if req.get("refText") and str(req["refText"]).strip():
+                            gen_kwargs["ref_text"] = str(req["refText"]).strip()
+                    else:
+                        instruct, _ = sanitize_omnivoice_instruct(
+                            req,
+                            pitch_override=chunk_plan.pitch_override,
+                            whisper_override=chunk_plan.whisper_override,
+                        )
+                        if instruct:
+                            gen_kwargs["instruct"] = instruct
+
+                    gen_kwargs["speed"] = effective_speed
+                    gen_kwargs["generation_config"] = OmniVoiceGenerationConfig(
+                        num_step=steps,
+                        guidance_scale=chunk_plan.guidance_scale,
+                        class_temperature=chunk_plan.class_temperature,
+                        position_temperature=chunk_plan.position_temperature,
+                    )
+
+                    with torch.inference_mode():
+                        audio_output = omnivoice_model.generate(**gen_kwargs)
+
+                    audio_array = audio_output[0]
+                    if hasattr(audio_array, "cpu"):
+                        audio_array = audio_array.float().cpu().numpy()
+                    audio_array = apply_emotional_dsp(
+                        audio_array, 24000, chunk_plan.resolved_emotion, emotion_intensity
+                    )
+                    rendered_chunks.append(audio_array)
+
+            final_audio = (
+                stitch_audio_segments(rendered_chunks, sr)
+                if len(rendered_chunks) > 1
+                else (
+                    rendered_chunks[0]
+                    if rendered_chunks
+                    else stitch_audio_segments([], sr)
+                )
+            )
+            sf.write(output_path, final_audio, sr)
+
+            deduped_tags = list(dict.fromkeys(applied_tags))
             generation_ms = max(1, int((time.perf_counter() - t_start) * 1000))
             print(
                 json.dumps(
@@ -468,9 +581,9 @@ def main() -> None:
                         "outputPath": output_path,
                         "sampleRate": sr,
                         "generationMs": generation_ms,
-                        "resolvedEmotion": emo_plan.resolved_emotion,
-                        "autoDetectedEmotion": emo_plan.auto_detected,
-                        "appliedTags": emo_plan.applied_tags,
+                        "resolvedEmotion": primary_emotion,
+                        "autoDetectedEmotion": auto_detected_any and not has_explicit_spans,
+                        "appliedTags": deduped_tags,
                     }
                 ),
                 flush=True,

@@ -570,8 +570,12 @@ def apply_emotional_dsp(
     intensity: float = 0.75,
 ) -> np.ndarray:
     """Apply subtle, artifact-free studio acoustic coloring matching the target emotion."""
-    if waveform is None or waveform.size < 256 or emotion in ("neutral", "auto"):
-        return waveform
+    if waveform is None or waveform.size < 256 or emotion in ("neutral", "auto", "curious"):
+        return np.asarray(waveform, dtype=np.float32) if waveform is not None else waveform
+
+    if emotion == "whisper":
+        audio = np.asarray(waveform, dtype=np.float32).copy()
+        return (audio * 0.78).astype(np.float32)
 
     strength = max(0.0, min(1.0, float(intensity)))
     if strength <= 0.05:
@@ -623,3 +627,126 @@ def apply_emotional_dsp(
         audio = audio * (target_peak / peak)
 
     return audio.astype(np.float32)
+
+
+# ---------------------------------------------------------------------------
+# Paired span-level emotion parsing: [laugh]text[/laugh], [whisper]...[/whisper]
+# ---------------------------------------------------------------------------
+
+_SPAN_TAG_TO_EMOTION: dict[str, tuple[str, Optional[str]]] = {
+    "laugh": ("laughing", "[laughter]"),
+    "laughter": ("laughing", "[laughter]"),
+    "happy": ("happy", None),
+    "angry": ("angry", "[dissatisfaction-hnn]"),
+    "sad": ("sad", None),
+    "crying": ("crying", "[sigh]"),
+    "cry": ("crying", "[sigh]"),
+    "excited": ("excited", None),
+    "surprised": ("surprised", "[surprise-ah]"),
+    "surprise": ("surprised", "[surprise-ah]"),
+    "whisper": ("whisper", None),
+    "sigh": ("sad", "[sigh]"),
+    "curious": ("curious", None),
+}
+
+_SPAN_RE = re.compile(
+    r"\[(laugh|laughter|happy|angry|sad|crying|cry|excited|surprised|surprise|whisper|sigh|curious)\]"
+    r"(.*?)"
+    r"\[/\1\]",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+@dataclass
+class EmotionSpan:
+    text: str
+    emotion: Optional[str]  # None means inherit global/auto emotion
+    tag_name: Optional[str] = None
+    vocal_prefix: Optional[str] = None
+
+
+def parse_emotion_spans(raw_text: str) -> list[EmotionSpan]:
+    """Split text into ordered segments for paired [emotion]...[/emotion] spans.
+
+    Example:
+      'Wait, [whisper]come closer[/whisper] and [laugh]listen to this![/laugh]'
+    -> [
+         EmotionSpan('Wait,', None),
+         EmotionSpan('come closer', 'whisper', 'whisper', None),
+         EmotionSpan('and', None),
+         EmotionSpan('listen to this!', 'laughing', 'laugh', '[laughter]'),
+       ]
+    """
+    if not raw_text or not _SPAN_RE.search(raw_text):
+        return [EmotionSpan(text=raw_text, emotion=None)]
+
+    spans: list[EmotionSpan] = []
+    cursor = 0
+    for match in _SPAN_RE.finditer(raw_text):
+        start, end = match.span()
+        before = raw_text[cursor:start].strip()
+        if before:
+            spans.append(EmotionSpan(text=before, emotion=None))
+
+        tag_key = match.group(1).lower()
+        inner = match.group(2).strip()
+        if inner:
+            canon_emo, prefix = _SPAN_TAG_TO_EMOTION.get(tag_key, ("neutral", None))
+            spans.append(
+                EmotionSpan(
+                    text=inner,
+                    emotion=canon_emo,
+                    tag_name=tag_key,
+                    vocal_prefix=prefix,
+                )
+            )
+        cursor = end
+
+    tail = raw_text[cursor:].strip()
+    if tail:
+        spans.append(EmotionSpan(text=tail, emotion=None))
+
+    return spans if spans else [EmotionSpan(text=raw_text, emotion=None)]
+
+
+def stitch_audio_segments(
+    segments: list[np.ndarray],
+    sample_rate: int,
+    pause_ms: int = 75,
+    fade_ms: int = 12,
+) -> np.ndarray:
+    """Seamlessly stitch multiple rendered emotion segments with cosine fades & micro-pauses."""
+    cleaned: list[np.ndarray] = []
+    fade_len = max(1, int(sample_rate * (fade_ms / 1000.0)))
+
+    for seg in segments:
+        arr = np.asarray(seg, dtype=np.float32).squeeze()
+        if arr.ndim > 1:
+            arr = arr.reshape(-1)
+        if arr.size == 0:
+            continue
+        arr = np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=-1.0).copy()
+        n = min(fade_len, arr.size // 4)
+        if n > 1:
+            ramp = 0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, n, dtype=np.float32)))
+            arr[:n] *= ramp
+            arr[-n:] *= ramp[::-1]
+        cleaned.append(arr)
+
+    if not cleaned:
+        return np.zeros(int(sample_rate * 0.1), dtype=np.float32)
+    if len(cleaned) == 1:
+        return cleaned[0]
+
+    pause = np.zeros(max(1, int(sample_rate * (pause_ms / 1000.0))), dtype=np.float32)
+    pieces: list[np.ndarray] = []
+    for idx, seg in enumerate(cleaned):
+        if idx > 0:
+            pieces.append(pause)
+        pieces.append(seg)
+
+    combined = np.concatenate(pieces)
+    peak = float(np.max(np.abs(combined)))
+    if peak > 0.96:
+        combined = combined * (0.94 / peak)
+    return combined.astype(np.float32)

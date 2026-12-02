@@ -17,6 +17,12 @@ export function normalizeUser(raw: Record<string, unknown>): User {
       raw.authProvider === 'google' || raw.auth_provider === 'google'
         ? 'google'
         : 'local',
+    hasPassword:
+      typeof raw.hasPassword === 'boolean'
+        ? raw.hasPassword
+        : typeof raw.has_password === 'boolean'
+          ? raw.has_password
+          : raw.authProvider !== 'google' && raw.auth_provider !== 'google',
     avatarUrl:
       typeof raw.avatarUrl === 'string'
         ? raw.avatarUrl

@@ -13,13 +13,9 @@ frontend/out/
 
 # Runtime data & generated audio
 backend/data/
+backend/models/**/.cache/
 audio/*.wav
 audio/*.mp3
-
-# Downloaded SFX/Music model weights (fetched via backend/python/download_models.py)
-backend/models/audioldm-s-full-v2/
-backend/models/stable-audio-open-small/
-backend/models/t5-base/
 
 # Environment files
 .env

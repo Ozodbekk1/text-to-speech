@@ -16,7 +16,6 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import {
-  IsBoolean,
   IsIn,
   IsInt,
   IsNumber,
@@ -29,12 +28,13 @@ import {
 } from 'class-validator';
 import { FlexibleAuthGuard, type RequestWithAuth } from '../auth/auth.guard';
 import { PlanRateLimitGuard } from '../common/rate-limit.guard';
-import { SfxService, type SfxEngine } from './sfx.service';
+import { type SfxEngine, SfxService } from './sfx.service';
 
 export class GenerateSfxDto {
   @ApiProperty({
     example:
-      'Gentle rain falling on leaves with distant soft thunder rumble, studio quality',
+      'Gentle rain falling on forest leaves with soft distant thunder rumble',
+    maxLength: 500,
   })
   @IsString()
   @MinLength(2)
@@ -43,16 +43,16 @@ export class GenerateSfxDto {
 
   @ApiPropertyOptional({
     example: 'audioldm',
-    enum: ['audioldm', 'stable_audio'],
+    enum: ['audioldm'],
   })
   @IsOptional()
-  @IsIn(['audioldm', 'stable_audio'])
+  @IsIn(['audioldm'])
   engine?: SfxEngine;
 
-  @ApiPropertyOptional({ example: 5.0, minimum: 1.0, maximum: 15.0 })
+  @ApiPropertyOptional({ example: 5.0, minimum: 2.0, maximum: 15.0 })
   @IsOptional()
   @IsNumber()
-  @Min(1.0)
+  @Min(2.0)
   @Max(15.0)
   durationSec?: number;
 
@@ -97,32 +97,7 @@ export class GenerateSfxDto {
   filename?: string;
 }
 
-export class DownloadSfxModelDto {
-  @ApiProperty({
-    example: 'stable_audio',
-    enum: ['audioldm', 'stable_audio', 'all'],
-  })
-  @IsIn(['audioldm', 'stable_audio', 'all'])
-  model!: 'audioldm' | 'stable_audio' | 'all';
-
-  @ApiPropertyOptional({
-    description:
-      'Optional Hugging Face Read Access Token (hf_...) for gated repositories like stabilityai/stable-audio-open-small',
-  })
-  @IsOptional()
-  @IsString()
-  hfToken?: string;
-
-  @ApiPropertyOptional({
-    example: true,
-    description: 'Persist HF_TOKEN in backend/.env when triggered by an admin',
-  })
-  @IsOptional()
-  @IsBoolean()
-  saveToken?: boolean;
-}
-
-@ApiTags('Sound Effects & Music')
+@ApiTags('Sound Effects')
 @Controller()
 export class SfxController {
   private readonly logger = new Logger(SfxController.name);
@@ -130,13 +105,13 @@ export class SfxController {
   constructor(private readonly sfxService: SfxService) {}
 
   @Get('sfx/health')
-  @ApiOperation({ summary: 'Check Sound Effects & Music neural models status' })
+  @ApiOperation({ summary: 'Check Voiceone FX neural model status' })
   getHealth() {
     return this.sfxService.getStatus();
   }
 
   @Get('sfx/presets')
-  @ApiOperation({ summary: 'List curated Sound FX, Foley, Ambience & Music presets' })
+  @ApiOperation({ summary: 'List curated Sound FX, Foley & Ambience presets' })
   getPresets() {
     return this.sfxService.getPresets();
   }
@@ -150,19 +125,18 @@ export class SfxController {
     description: 'Developer API key (tts_live_...)',
   })
   @ApiOperation({
-    summary:
-      'Generate sound effects, foley, ambience, or music loops via AudioLDM-S-Full-v2 or Stable Audio Open Small',
+    summary: 'Generate realistic sound effects, foley, and ambience via Voiceone FX',
   })
   async generate(@Req() req: RequestWithAuth, @Body() body: GenerateSfxDto) {
     this.logger.log(
-      `POST /sfx user=${req.auth!.user.id} engine=${body.engine ?? 'audioldm'} dur=${body.durationSec ?? 'default'}`,
+      `POST /sfx user=${req.auth!.user.id} dur=${body.durationSec ?? 'default'}`,
     );
 
     const result = await this.sfxService.generateForUser(
       req.auth!,
       body.prompt,
       {
-        engine: body.engine,
+        engine: 'audioldm',
         durationSec: body.durationSec,
         steps: body.steps,
         guidanceScale: body.guidanceScale,
@@ -177,24 +151,5 @@ export class SfxController {
       message: 'Sound generated successfully',
       ...result,
     };
-  }
-
-  @Post('sfx/models/download')
-  @UseGuards(FlexibleAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({
-    summary:
-      'Download or activate local weights for AudioLDM-S-Full-v2 or Stable Audio Open Small (using HF_TOKEN)',
-  })
-  async downloadModel(
-    @Req() req: RequestWithAuth,
-    @Body() body: DownloadSfxModelDto,
-  ) {
-    return this.sfxService.downloadModel({
-      model: body.model,
-      hfToken: body.hfToken,
-      saveToken: body.saveToken ?? true,
-      isAdmin: req.auth!.user.role === 'admin',
-    });
   }
 }

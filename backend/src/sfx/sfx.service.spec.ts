@@ -1,4 +1,3 @@
-import { BadRequestException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { SfxService } from './sfx.service';
 
@@ -19,36 +18,22 @@ describe('SfxService', () => {
     dbService.onModuleDestroy();
   });
 
-  it('reports both AudioLDM-S-Full-v2 and Stable Audio Open Small in health metadata', () => {
+  it('reports Voiceone FX (AudioLDM-S-Full-v2) in health metadata', () => {
     const status = sfxService.getStatus();
-    expect(status.models.map((m) => m.id)).toEqual([
-      'audioldm',
-      'stable_audio',
-    ]);
+    expect(status.models.map((m) => m.id)).toEqual(['audioldm']);
     const audioldm = status.models.find((m) => m.id === 'audioldm');
     expect(audioldm?.repoId).toBe('cvssp/audioldm-s-full-v2');
-    const stable = status.models.find((m) => m.id === 'stable_audio');
-    expect(stable?.repoId).toBe('stabilityai/stable-audio-open-small');
-    expect(stable?.gated).toBe(true);
+    expect(audioldm?.gated).toBe(false);
   });
 
-  it('calculates duration-proportional token costs per engine', () => {
+  it('calculates duration-proportional token costs', () => {
     expect(sfxService.calculateTokenCost('audioldm', 5)).toBe(225);
-    expect(sfxService.calculateTokenCost('stable_audio', 6)).toBe(360);
+    expect(sfxService.calculateTokenCost('audioldm', 2)).toBe(120);
   });
 
-  it('returns curated sound and music presets', () => {
+  it('returns curated sound effects presets', () => {
     const { presets } = sfxService.getPresets();
-    expect(presets.length).toBeGreaterThanOrEqual(8);
-  });
-
-  it('rejects malformed Hugging Face tokens in downloadModel', async () => {
-    await expect(
-      sfxService.downloadModel({
-        model: 'stable_audio',
-        hfToken: 'invalid_token_value',
-        isAdmin: false,
-      }),
-    ).rejects.toThrow(BadRequestException);
+    expect(presets.length).toBeGreaterThanOrEqual(6);
+    expect(presets.every((p) => p.recommendedEngine === 'audioldm')).toBe(true);
   });
 });

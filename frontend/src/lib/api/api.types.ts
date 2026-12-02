@@ -3,7 +3,7 @@
 export type UserRole = 'user' | 'admin';
 export type PlanId = 'free' | 'pro' | 'business';
 export type TtsEngine = 'omnivoice' | 'kokoro';
-export type SfxEngine = 'audioldm' | 'stable_audio';
+export type SfxEngine = 'audioldm';
 export type SpeedMode = 'standard' | 'fast' | 'turbo';
 export type GenerationSource =
   | 'studio'
@@ -45,6 +45,7 @@ export interface User {
   email: string;
   name: string;
   authProvider?: 'local' | 'google';
+  hasPassword?: boolean;
   avatarUrl?: string | null;
   role: UserRole;
   balanceCents: number;

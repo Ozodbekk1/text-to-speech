@@ -43,7 +43,7 @@ import {
 } from '@/lib/utils/format';
 
 const QUICK_ACTIONS = [
-  { href: '/sound-effects', label: 'Sound FX & Music', sub: 'Voiceone FX & Music', icon: Music },
+  { href: '/sound-effects', label: 'Sound FX', sub: 'Voiceone FX studio', icon: Music },
   { href: '/voice-design', label: 'Voice Design', sub: 'Sculpt custom timbre', icon: Sliders },
   { href: '/voice-cloning', label: 'Voice Cloning', sub: 'Clone permitted audio', icon: Mic },
 ];

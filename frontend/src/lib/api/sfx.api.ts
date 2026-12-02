@@ -15,8 +15,8 @@ export const sfxApi = {
       device: data.device ?? 'cpu',
       engines: Array.isArray(data.engines) ? data.engines : [],
       models: Array.isArray(data.models) ? data.models : [],
-      hfTokenConfigured: Boolean(data.hfTokenConfigured),
-      downloadingModel: data.downloadingModel ?? null,
+      hfTokenConfigured: false,
+      downloadingModel: null,
     };
   },
 
@@ -56,20 +56,5 @@ export const sfxApi = {
       },
     );
     return { result: data, meta };
-  },
-
-  async downloadModel(payload: {
-    model: 'audioldm' | 'stable_audio' | 'all';
-    hfToken?: string;
-    saveToken?: boolean;
-  }): Promise<{ message: string; status: SfxHealth }> {
-    const { data } = await apiRequest<{ message: string; status: SfxHealth }>(
-      '/api/proxy/sfx/models/download',
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      },
-    );
-    return data;
   },
 };

@@ -38,7 +38,7 @@ export function useSfxStudio() {
   const usageQuery = useBillingUsage();
   const historyQuery = useTtsHistory(20);
 
-  const [engine, setEngine] = React.useState<SfxEngine>('audioldm');
+  const engine: SfxEngine = 'audioldm';
   const [prompt, setPrompt] = React.useState(
     'Gentle rain falling on forest leaves with soft distant thunder rumble, high quality ambient recording',
   );
@@ -48,8 +48,6 @@ export function useSfxStudio() {
   const [durationSec, setDurationSec] = React.useState<number>(5.0);
   const [guidanceScale, setGuidanceScale] = React.useState<number>(2.5);
   const [seedInput, setSeedInput] = React.useState<string>('');
-  const [hfTokenInput, setHfTokenInput] = React.useState<string>('');
-  const [downloading, setDownloading] = React.useState(false);
 
   const [generating, setGenerating] = React.useState(false);
   const [elapsedMs, setElapsedMs] = React.useState(0);
@@ -62,11 +60,7 @@ export function useSfxStudio() {
     () => healthQuery.data?.models ?? [],
     [healthQuery.data?.models],
   );
-
-  const activeModel = React.useMemo(
-    () => models.find((m) => m.id === engine) ?? null,
-    [models, engine],
-  );
+  const activeModel = models[0] ?? null;
 
   const maxAllowedSpeedMode: SpeedMode =
     usage?.planId === 'business'
@@ -91,22 +85,6 @@ export function useSfxStudio() {
   }, [selectedSpeedMode, maxAllowedSpeedMode]);
 
   React.useEffect(() => {
-    if (!activeModel) return;
-    setDurationSec((prev) =>
-      Math.max(
-        activeModel.minDurationSec,
-        Math.min(activeModel.maxDurationSec, prev),
-      ),
-    );
-    if (engine === 'stable_audio') {
-      setGuidanceScale(1.0);
-    } else if (guidanceScale === 1.0) {
-      setGuidanceScale(2.5);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engine, activeModel?.id]);
-
-  React.useEffect(() => {
     if (!generating) return;
     const started = Date.now();
     setElapsedMs(0);
@@ -117,11 +95,9 @@ export function useSfxStudio() {
   }, [generating]);
 
   const tokenCost = React.useMemo(() => {
-    const clamped = Math.max(1, Math.min(15, durationSec));
-    return engine === 'stable_audio'
-      ? Math.max(160, Math.round(clamped * 60))
-      : Math.max(120, Math.round(clamped * 45));
-  }, [engine, durationSec]);
+    const clamped = Math.max(2, Math.min(15, durationSec));
+    return Math.max(120, Math.round(clamped * 45));
+  }, [durationSec]);
 
   const remainingTokens = usage?.remainingChars ?? 0;
   const isOverMonthlyQuota = usage ? tokenCost > remainingTokens : false;
@@ -136,12 +112,7 @@ export function useSfxStudio() {
 
   const applyPreset = (preset: SfxPreset) => {
     setPrompt(preset.prompt);
-    const targetInstalled = models.find(
-      (m) => m.id === preset.recommendedEngine,
-    )?.installed;
-    const chosenEngine = targetInstalled ? preset.recommendedEngine : 'audioldm';
-    setEngine(chosenEngine);
-    setDurationSec(preset.durationSec);
+    setDurationSec(Math.max(2, Math.min(15, preset.durationSec)));
   };
 
   const generate = async () => {
@@ -167,8 +138,7 @@ export function useSfxStudio() {
         engine,
         durationSec,
         guidanceScale,
-        negativePrompt:
-          engine === 'audioldm' ? negativePrompt.trim() || undefined : undefined,
+        negativePrompt: negativePrompt.trim() || undefined,
         seed: parsedSeed,
         speedMode,
       });
@@ -208,31 +178,6 @@ export function useSfxStudio() {
     }
   };
 
-  const downloadModel = async (target: 'audioldm' | 'stable_audio') => {
-    if (downloading) return;
-    setError(null);
-    setDownloading(true);
-    try {
-      const res = await sfxApi.downloadModel({
-        model: target,
-        hfToken: hfTokenInput.trim() || undefined,
-        saveToken: true,
-      });
-      await queryClient.invalidateQueries({ queryKey: ['sfx', 'health'] });
-      setHfTokenInput('');
-      toast.success(res.message);
-    } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? err.message
-          : 'Failed to download model from Hugging Face.';
-      setError(msg);
-      toast.error('Model download failed', { description: msg });
-    } finally {
-      setDownloading(false);
-    }
-  };
-
   return {
     health: healthQuery.data,
     models,
@@ -241,7 +186,6 @@ export function useSfxStudio() {
     usage,
     sfxHistory,
     engine,
-    setEngine,
     prompt,
     setPrompt,
     negativePrompt,
@@ -255,10 +199,6 @@ export function useSfxStudio() {
     speedMode,
     setSpeedMode: setSelectedSpeedMode,
     maxAllowedSpeedMode,
-    hfTokenInput,
-    setHfTokenInput,
-    downloading,
-    downloadModel,
     generating,
     elapsedMs,
     error,

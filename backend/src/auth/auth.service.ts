@@ -13,7 +13,14 @@ import {
   PlanRecord,
   UserRecord,
 } from '../database/database.service';
-import { GoogleCallbackDto, LoginDto, RegisterDto } from './auth.dto';
+import {
+  ChangePasswordDto,
+  DeleteAccountDto,
+  GoogleCallbackDto,
+  LoginDto,
+  RegisterDto,
+  UpdateProfileDto,
+} from './auth.dto';
 import { hashPassword, verifyPassword } from './password.util';
 
 export interface GoogleProfilePayload {
@@ -35,8 +42,12 @@ interface GoogleIdTokenPayload {
   picture?: string;
 }
 
+export type SafeUserRecord = Omit<UserRecord, 'password_hash'> & {
+  has_password: boolean;
+};
+
 export interface AuthenticatedContext {
-  user: Omit<UserRecord, 'password_hash'>;
+  user: SafeUserRecord;
   plan: PlanRecord;
   apiKeyId: string | null;
   authType: 'jwt' | 'api_key';
@@ -105,6 +116,151 @@ export class AuthService {
     const profile = this.getUserWithPlan(user.id);
 
     return { accessToken, ...profile };
+  }
+
+  updateProfile(userId: string, dto: UpdateProfileDto) {
+    const db = this.dbService.connection;
+    const trimmedName = dto.name.trim();
+    if (trimmedName.length < 2) {
+      throw new BadRequestException('Full name must be at least 2 characters.');
+    }
+
+    let nextAvatarUrl: string | null | undefined = undefined;
+    if (dto.avatarUrl !== undefined) {
+      const cleaned = dto.avatarUrl.trim();
+      if (!cleaned) {
+        nextAvatarUrl = null;
+      } else if (
+        /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(
+          cleaned,
+        )
+      ) {
+        if (cleaned.length > 350_000) {
+          throw new BadRequestException(
+            'Uploaded avatar image is too large. Please choose a smaller photo.',
+          );
+        }
+        nextAvatarUrl = cleaned;
+      } else {
+        if (cleaned.length > 512) {
+          throw new BadRequestException('Avatar URL is too long.');
+        }
+        try {
+          const parsed = new URL(cleaned);
+          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            throw new BadRequestException('Avatar URL must use http or https.');
+          }
+          nextAvatarUrl = cleaned;
+        } catch (err) {
+          if (err instanceof BadRequestException) throw err;
+          throw new BadRequestException('Avatar URL must be a valid URL.');
+        }
+      }
+    }
+
+    if (nextAvatarUrl !== undefined) {
+      db.prepare('UPDATE users SET name = ?, avatar_url = ? WHERE id = ?').run(
+        trimmedName,
+        nextAvatarUrl,
+        userId,
+      );
+    } else {
+      db.prepare('UPDATE users SET name = ? WHERE id = ?').run(
+        trimmedName,
+        userId,
+      );
+    }
+
+    const profile = this.getUserWithPlan(userId);
+    return {
+      user: profile.user,
+      plan: {
+        ...profile.plan,
+        features: JSON.parse(profile.plan.features_json),
+      },
+    };
+  }
+
+  changePassword(userId: string, dto: ChangePasswordDto) {
+    const db = this.dbService.connection;
+    const user = db
+      .prepare('SELECT id, password_hash FROM users WHERE id = ?')
+      .get(userId) as { id: string; password_hash: string } | undefined;
+
+    if (!user) {
+      throw new UnauthorizedException('User not found.');
+    }
+
+    if (user.password_hash) {
+      if (!dto.currentPassword) {
+        throw new BadRequestException('Current password is required.');
+      }
+      if (!verifyPassword(dto.currentPassword, user.password_hash)) {
+        throw new UnauthorizedException('Current password is incorrect.');
+      }
+      if (dto.currentPassword === dto.newPassword) {
+        throw new BadRequestException(
+          'New password must be different from your current password.',
+        );
+      }
+    }
+
+    const newHash = hashPassword(dto.newPassword);
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(
+      newHash,
+      userId,
+    );
+
+    return {
+      ok: true,
+      message: user.password_hash
+        ? 'Password updated successfully.'
+        : 'Password set successfully. You can now sign in with email and password.',
+    };
+  }
+
+  deleteAccount(userId: string, dto: DeleteAccountDto) {
+    if (dto.confirmation?.trim() !== 'DELETE') {
+      throw new BadRequestException('Type DELETE to confirm account deletion.');
+    }
+
+    const db = this.dbService.connection;
+    const user = db
+      .prepare('SELECT id, role, password_hash FROM users WHERE id = ?')
+      .get(userId) as
+      | { id: string; role: string; password_hash: string }
+      | undefined;
+
+    if (!user) {
+      throw new UnauthorizedException('User not found.');
+    }
+
+    if (user.role === 'admin') {
+      const otherAdmins = db
+        .prepare(
+          `SELECT COUNT(*) AS count FROM users WHERE role = 'admin' AND is_active = 1 AND id != ?`,
+        )
+        .get(userId) as { count: number };
+      if (Number(otherAdmins?.count ?? 0) === 0) {
+        throw new ForbiddenException(
+          'Cannot delete the last active administrator account.',
+        );
+      }
+    }
+
+    if (user.password_hash) {
+      if (!dto.password) {
+        throw new BadRequestException(
+          'Please enter your current password to delete your account.',
+        );
+      }
+      if (!verifyPassword(dto.password, user.password_hash)) {
+        throw new UnauthorizedException('Incorrect password.');
+      }
+    }
+
+    db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+    return { ok: true, message: 'Your account has been permanently deleted.' };
   }
 
   getGoogleOAuthStatus(): { enabled: boolean } {
@@ -351,7 +507,7 @@ export class AuthService {
   }
 
   getUserWithPlan(userId: string): {
-    user: Omit<UserRecord, 'password_hash'>;
+    user: SafeUserRecord;
     plan: PlanRecord;
   } {
     const db = this.dbService.connection;
@@ -396,8 +552,14 @@ export class AuthService {
       .prepare('SELECT * FROM plans WHERE id = ?')
       .get(user.plan_id) as unknown as PlanRecord;
 
-    const { password_hash: _pw, ...safeUser } = user;
-    return { user: safeUser, plan };
+    const { password_hash: pwHash, ...safeUser } = user;
+    return {
+      user: {
+        ...safeUser,
+        has_password: Boolean(pwHash),
+      },
+      plan,
+    };
   }
 
   private settleExpiredPlanCycle(userId: string) {

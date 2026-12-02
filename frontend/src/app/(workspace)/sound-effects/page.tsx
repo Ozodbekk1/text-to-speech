@@ -5,9 +5,6 @@ import Link from 'next/link';
 import {
   AlertTriangle,
   ChevronDown,
-  Download,
-  KeyRound,
-  Loader2,
   Lock,
   SlidersHorizontal,
   Trash2,
@@ -15,7 +12,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { useSfxStudio } from '@/hooks/use-sfx-studio';
-import type { SfxEngine, SpeedMode } from '@/lib/api/api.types';
+import type { SpeedMode } from '@/lib/api/api.types';
 import { AudioClipRow } from '@/components/audio/AudioClipRow';
 import {
   GenerateActionButton,
@@ -40,7 +37,6 @@ import {
   MODEL_LABELS,
   formatDateTime,
   formatEngineLabel,
-  formatEngineList,
   formatNumber,
   maskModelLabels,
 } from '@/lib/utils/format';
@@ -62,10 +58,6 @@ function SoundEffectsContent() {
     return sfx.presets.filter((p) => p.category === activeCategory);
   }, [sfx.presets, activeCategory]);
 
-  const stableModel = sfx.models.find((m) => m.id === 'stable_audio');
-  const needsMusicSetup =
-    sfx.engine === 'stable_audio' && stableModel && !stableModel.installed;
-
   const promptRatio = Math.min(100, (sfx.prompt.length / 500) * 100);
 
   return (
@@ -74,20 +66,15 @@ function SoundEffectsContent() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
-            Sound FX &amp; Music
+            Sound FX Studio
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Create realistic sound effects, ambient soundscapes, and studio musical loops.
+            Generate realistic sound effects, foley, and ambient soundscapes from text.
           </p>
         </div>
 
         <Badge variant={sfx.health?.ready ? 'secondary' : 'outline'}>
-          {sfx.health?.ready
-            ? formatEngineList(
-                sfx.health.engines.length > 0 ? sfx.health.engines : ['audioldm'],
-                ' + ',
-              )
-            : 'Warming up...'}
+          {sfx.health?.ready ? MODEL_LABELS.audioldm : 'Warming up...'}
         </Badge>
       </div>
 
@@ -97,7 +84,7 @@ function SoundEffectsContent() {
           <Card className="overflow-hidden">
             <CardHeader className="flex-row items-center justify-between gap-2 border-b bg-muted/25 py-2.5">
               <span className="text-xs font-medium text-muted-foreground">
-                Describe any sound, atmosphere, or beat
+                Describe any sound effect, foley, or atmosphere
               </span>
               <Button
                 variant="ghost"
@@ -123,7 +110,7 @@ function SoundEffectsContent() {
                 <Textarea
                   id="sfx-prompt"
                   name="prompt"
-                  aria-label="Sound or music prompt"
+                  aria-label="Sound effect prompt"
                   required
                   maxLength={500}
                   value={sfx.prompt}
@@ -138,7 +125,7 @@ function SoundEffectsContent() {
                       sfx.generate();
                     }
                   }}
-                  placeholder="e.g. Warm lo-fi piano loop with gentle rain, or cinematic thunder rolling across mountains..."
+                  placeholder="e.g. Gentle rain on forest leaves, footsteps on gravel, or cinematic thunder boom..."
                   className="min-h-[180px] resize-y text-base leading-relaxed"
                 />
 
@@ -208,8 +195,7 @@ function SoundEffectsContent() {
                     disabled={
                       sfx.generating ||
                       !sfx.prompt.trim() ||
-                      sfx.isOverMonthlyQuota ||
-                      Boolean(needsMusicSetup)
+                      sfx.isOverMonthlyQuota
                     }
                     label="Generate Sound"
                     generatingLabel="Generating..."
@@ -228,7 +214,7 @@ function SoundEffectsContent() {
             />
           )}
 
-          {/* Compact 1-Click Inspiration Presets */}
+          {/* Compact 1-Click Presets */}
           {sfx.presets.length > 0 && (
             <Card>
               <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-3">
@@ -270,8 +256,7 @@ function SoundEffectsContent() {
                         {preset.prompt}
                       </span>
                       <span className="mt-1 font-mono text-[10px] text-primary">
-                        {preset.durationSec}s ·{' '}
-                        {formatEngineLabel(preset.recommendedEngine)}
+                        {preset.durationSec}s · {MODEL_LABELS.audioldm}
                       </span>
                     </button>
                   ))}
@@ -288,86 +273,7 @@ function SoundEffectsContent() {
               <CardTitle className="text-base">Sound Settings</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {/* 1. Model */}
-              <div className="space-y-1.5">
-                <Label className="text-xs text-muted-foreground">Model</Label>
-                <Tabs
-                  value={sfx.engine}
-                  onValueChange={(val) => sfx.setEngine(val as SfxEngine)}
-                >
-                  <TabsList className="grid w-full grid-cols-2">
-                    <TabsTrigger value="audioldm" className="text-xs">
-                      {MODEL_LABELS.audioldm}
-                    </TabsTrigger>
-                    <TabsTrigger value="stable_audio" className="text-xs">
-                      {MODEL_LABELS.stable_audio}
-                    </TabsTrigger>
-                  </TabsList>
-                </Tabs>
-                <p className="text-[11px] leading-snug text-muted-foreground">
-                  {sfx.engine === 'stable_audio'
-                    ? '44.1 kHz stereo musical loops, beats & studio instruments (up to 11s).'
-                    : 'Realistic sound effects, foley, weather & ambient textures (up to 15s).'}
-                </p>
-              </div>
-
-              {/* Inline activation if Voiceone Music weights aren't installed yet */}
-              {needsMusicSetup && (
-                <form
-                  aria-label="Activate Voiceone Music"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    sfx.downloadModel('stable_audio');
-                  }}
-                  className="space-y-2.5 rounded-xl border border-amber-500/35 bg-amber-500/5 p-3"
-                >
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                    <KeyRound className="size-3.5 text-amber-500" />
-                    Activate {MODEL_LABELS.stable_audio}
-                  </div>
-                  <p className="text-[11px] leading-snug text-muted-foreground">
-                    {sfx.health?.hfTokenConfigured
-                      ? 'Access token is ready — click below to download and enable locally.'
-                      : 'Enter your model access token to download and enable locally.'}
-                  </p>
-                  {!sfx.health?.hfTokenConfigured && (
-                    <Input
-                      id="sfx-hf-token"
-                      name="hf_token"
-                      type="password"
-                      value={sfx.hfTokenInput}
-                      onChange={(e) => sfx.setHfTokenInput(e.target.value)}
-                      placeholder="Access token..."
-                      autoComplete="off"
-                      spellCheck={false}
-                      className="h-8 text-xs"
-                    />
-                  )}
-                  <Button
-                    type="submit"
-                    size="sm"
-                    className="w-full"
-                    disabled={
-                      sfx.downloading ||
-                      (!sfx.hfTokenInput.trim() && !sfx.health?.hfTokenConfigured)
-                    }
-                  >
-                    {sfx.downloading ? (
-                      <>
-                        <Loader2 className="size-3.5 animate-spin" />
-                        Downloading...
-                      </>
-                    ) : (
-                      <>
-                        <Download className="size-3.5" />
-                        Download &amp; Activate
-                      </>
-                    )}
-                  </Button>
-                </form>
-              )}
-
-              {/* 2. Duration */}
+              {/* Duration */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <Label className="text-muted-foreground">Duration</Label>
@@ -376,8 +282,8 @@ function SoundEffectsContent() {
                   </span>
                 </div>
                 <Slider
-                  min={sfx.activeModel?.minDurationSec ?? 2.0}
-                  max={sfx.activeModel?.maxDurationSec ?? 15.0}
+                  min={2.0}
+                  max={15.0}
                   step={0.5}
                   value={[sfx.durationSec]}
                   onValueChange={(val) => {
@@ -386,9 +292,12 @@ function SoundEffectsContent() {
                   }}
                   aria-label="Clip duration in seconds"
                 />
+                <p className="text-[11px] text-muted-foreground">
+                  {MODEL_LABELS.audioldm} generates crisp 2s–15s soundscapes and foley.
+                </p>
               </div>
 
-              {/* 3. Collapsible Advanced Controls */}
+              {/* Collapsible Advanced Controls */}
               <div className="border-t pt-3">
                 <button
                   type="button"
@@ -410,21 +319,19 @@ function SoundEffectsContent() {
 
                 {showAdvanced && (
                   <div className="mt-3 space-y-3.5 border-t pt-3">
-                    {sfx.engine === 'audioldm' && (
-                      <div className="space-y-1">
-                        <Label htmlFor="sfx-neg-prompt" className="text-xs">
-                          Avoid in Audio
-                        </Label>
-                        <Input
-                          id="sfx-neg-prompt"
-                          name="negative_prompt"
-                          value={sfx.negativePrompt}
-                          onChange={(e) => sfx.setNegativePrompt(e.target.value)}
-                          placeholder="Low quality, muffled, noise..."
-                          className="text-xs"
-                        />
-                      </div>
-                    )}
+                    <div className="space-y-1">
+                      <Label htmlFor="sfx-neg-prompt" className="text-xs">
+                        Avoid in Audio
+                      </Label>
+                      <Input
+                        id="sfx-neg-prompt"
+                        name="negative_prompt"
+                        value={sfx.negativePrompt}
+                        onChange={(e) => sfx.setNegativePrompt(e.target.value)}
+                        placeholder="Low quality, muffled, noise..."
+                        className="text-xs"
+                      />
+                    </div>
 
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs">
