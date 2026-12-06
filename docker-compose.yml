@@ -1,0 +1,44 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    environment:
+      PORT: 3010
+      NODE_ENV: production
+      DB_PATH: /app/data/tts.db
+      AUDIO_DIR: /app/audio
+      CORS_ORIGIN: https://tts.uurl.uz
+      JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-secret-in-production}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@tts.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin123!}
+    volumes:
+      - ./backend/models:/app/models:ro
+      - ./backend/data:/app/data
+      - ./audio:/app/audio
+    networks:
+      - proxy
+    labels:
+      caddy: api-tts.uurl.uz
+      caddy.reverse_proxy: "{{upstreams 3010}}"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: https://api-tts.uurl.uz
+    restart: unless-stopped
+    environment:
+      PORT: 3011
+    depends_on:
+      - backend
+    networks:
+      - proxy
+    labels:
+      caddy: tts.uurl.uz
+      caddy.reverse_proxy: "{{upstreams 3011}}"
+
+networks:
+  proxy:
+    external: true
